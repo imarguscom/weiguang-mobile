@@ -1,0 +1,25 @@
+{
+  "name": "微光 · 记事本",
+  "short_name": "微光",
+  "lang": "zh-CN",
+  "description": "随记、科研和每天的安排，保存在这台设备。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f7fc",
+  "theme_color": "#f7f7fc",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "./"
+}
