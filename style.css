@@ -390,3 +390,11 @@ header{height:68px}
 #voice #vDictateBar{margin:0 0 10px}
 #voice #vDictateBar button{min-height:42px}
 #voice #vText:read-only{background:#f2f1fb;color:#40386a}
+#voice .vInfo{margin:0 0 15px}
+#voice #vPreview{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem;border-left:3px solid #9482db;padding:6px 12px;background:#f6f4ff}
+#voice .vItem{flex-wrap:wrap}
+#voice .vDates{display:flex;flex-wrap:wrap;gap:5px;width:100%;margin:0 0 9px;padding-bottom:11px;border-bottom:1px solid #ebe9f5}
+#voice .vDates small{width:100%;overflow-wrap:anywhere}
+#voice .vDates input,#voice .vDates select{flex:1 0 65px;min-width:0;height:39px;width:auto;min-height:39px;padding:4px;font-size:.83rem;border-radius:10px;background:#f5f4fb;color:#40386a}
+#voice .vDates input[type=date]{flex-basis:114px}
+#voice #vSmart{min-height:43px;margin:5px 0 10px}

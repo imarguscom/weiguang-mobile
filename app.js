@@ -94,12 +94,12 @@ function waveClip(chunks,samples){
  for(const [i,v] of [[20,1],[22,1],[32,2],[34,16]])view.setUint16(i,v,true);
  return new Blob([buffer,...chunks],{type:'audio/wav'})
 }
-function captureSpeech(onTick,onStop,onError){
+function captureSpeech(onTick,onStop,onError,onPacket,prepared){
  const chunks=[];
- let stream,ctx,node,source,timer,stopping=false,closed=false,samples=0;
+ let stream,ctx=prepared,node,source,timer,opening,stopping=false,closed=false,samples=0;
  function release(){
   if(closed)return;
-  closed=true;clearTimeout(timer);
+  closed=true;clearTimeout(timer);clearTimeout(opening);
   stream?.getTracks().forEach(track=>track.stop());
   node?.disconnect();source?.disconnect();ctx?.close().catch(()=>{});
   document.removeEventListener('visibilitychange',hidden);
@@ -119,26 +119,27 @@ function captureSpeech(onTick,onStop,onError){
   timer=setTimeout(()=>finish(reason),350);
   node.port.onmessage=e=>{
    if(e.data===null)return finish(reason);
-   chunks.push(e.data);samples+=e.data.length
+   chunks.push(e.data);samples+=e.data.length;onPacket?.(e.data)
   }
  }
  function hidden(){if(document.hidden)stop('切到后台，录音已停止。')}
  async function start(){
   try{
    if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)throw Error('unsupported');
-   ctx=new AudioContext();
+   ctx=ctx||new AudioContext();
+   opening=setTimeout(()=>{if(!closed){release();onError('录音未能启动，请检查麦克风权限后重试。')}},22000);
    const running=ctx.resume();
    const ready=Promise.all([running,ctx.audioWorklet.addModule('./mic.js')]);
    ready.catch(()=>{});
    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1},video:false});
    if(closed){stream.getTracks().forEach(track=>track.stop());return}
-   await ready;
+   await ready;clearTimeout(opening);
    if(closed)return;
    if(document.hidden)return hidden();
    node=new AudioWorkletNode(ctx,'wg-mic',{channelCount:1,channelCountMode:'explicit'});
    node.port.onmessage=e=>{
     if(closed||!e.data)return;
-    chunks.push(e.data);samples+=e.data.length;onTick(samples/16000);
+    chunks.push(e.data);samples+=e.data.length;onPacket?.(e.data);onTick(samples/16000);
     if(samples>=16000*3600)stop('已到 60 分钟，请保存后分段续录。')
    };
    node.onprocessorerror=()=>stop('设备中断，已保留录到的部分。');
@@ -232,7 +233,7 @@ async function speechToText(blob,raw,signal,progress,partial){
 function voiceOutline(text,meeting){
  const decision=/决定|达成一致|确认采用|最终确定|一致同意|定下来|就按|确定用|结论是|敲定/;
  const action=/提醒我|记得|别忘|需要|负责|跟进|接下来|请你|我要|我来|我会|待办|务必|明天|后天|今晚|明早|明晚|下周|周[一二三四五六日天]|[点时]前|截止|提交|交作业|安排|准备|整理|发给|完成|联系|复习|开会|买|预约|修改|检查|撰写|调研|发送|打印|还书|取快递|写|补充|更新|跑实验|^去/;
- const excluded=/不用|无需|不必|不要|不需要|取消|已经|做完了|完成了|提交了|交了|[?？吗呢]$/;
+ const excluded=/先不着急|暂缓|不急|不用|无需|不必|不要|不需要|取消|已经|做完了|完成了|提交了|交了|[?？吗呢]$/;
  // Keep the source text intact. Boundaries here affect suggestions only.
  // Keep a date or time prefix with its action across dictation pauses.
  const when=/^(?:提醒我)?(?:(?:今天|明天|后天|今晚|明晚|明早|下周[一二三四五六日天]?|周[一二三四五六日天]|星期[一二三四五六日天]|[0-9]{1,2}月[0-9]{1,2}[日号])?(?:早上|中午|上午|下午|晚上|凌晨)?(?:[零一二三四五六七八九十两\d]+(?:点(?:半|[零一二三四五六七八九十两\d]+分?)?|[:：]\d\d))?(?:之?前|之?后)?)$/;
@@ -249,9 +250,9 @@ function voiceOutline(text,meeting){
   clause=clause.trim().replace(/^(?:提醒我|帮我记一下|待办[：:]?)\s*/,'');
   if(!clause)continue;
   let start=0;
-  for(const match of clause.matchAll(/(?:今天|明天|后天|今晚|明晚|早上|下午|晚上|下周[一二三四五六日天])(?:还要|要|记得|别忘|需要|我来|我会)|(?:小.|老.|[王张陈李刘赵林周吴许黄郭孙徐郑杨马]同学|我|你|他|她)(?:来|负责|需要|跟进)|记得|别忘了|还要|还得/g)){
+  for(const match of clause.matchAll(/(?:大后天|后天|明天|明早|明晚|今天|今晚|(?:下|本|这)?(?:周|星期)[一二三四五六日天])(?=早上|上午|下午|中午|晚上|凌晨|[零一二三四五六七八九十两\d]+[点:：])|(?:今天|明天|后天|今晚|明晚|早上|下午|晚上|下周[一二三四五六日天])(?:还要|要|记得|别忘|需要|我来|我会)|(?:小.|老.|[王张陈李刘赵林周吴许黄郭孙徐郑杨马]同学|我|你|他|她)(?:来|负责|需要|跟进)|记得|别忘了|还要|还得/g)){
    const prev=clause.slice(start,match.index);
-   if(prev.length<3||when.test(prev))continue;
+   if(prev.length<3||when.test(prev)||/(?:改到|改为|推迟到|提前到|调整至|延期到|取消|延至|安排在|定在|定于|约在|从|到|和|至|或)$/.test(prev))continue;
    parts.add(prev);start=match.index
   }
   parts.add(clause.slice(start))
@@ -263,6 +264,25 @@ function voiceOutline(text,meeting){
   if(!excluded.test(only)&&only.length<=600)tasks.push(only)
  }
  return {decisions,tasks}
+}
+
+// Local suggestions keep the spoken title. Neither a vague time like “晚上” nor
+// a time without a date silently creates an appointment for today.
+function localVoiceTime(title,reference){
+ const normalized=title.normalize('NFKC').replace(/礼拜/g,'周').replace(/明日/g,'明天').replace(/明早/g,'明天早上').replace(/今晚/g,'今天晚上').replace(/明晚/g,'明天晚上');
+ let date='',time='';
+ try{
+  const d=normalized.replace(/(?:\d{1,2}[:：]\d{2})/g,'');
+  if(!/(?:每天|每周|每月|下个月|上个月|一周后|几天后)/.test(d))date=readDay(d,iso(reference));
+  let t=normalized.replace(/点(一刻|三刻|[二三四五]?十[一二三四五六七八九]?分)/g,(_,part)=>{
+   if(part.endsWith('刻'))return '点'+(part==='一刻'?15:45);
+   const [tens,ones]=part.slice(0,-1).split('十'),digits='零一二三四五六七八九';
+   return '点'+((tens?digits.indexOf(tens):1)*10+digits.indexOf(ones))
+  });
+  if(!/点[零一二两三四五六七八九十]+分|点钟左右|(?:点|:\d\d)(?:多|左右)/.test(t))time=clock(t);
+ }catch{}
+ const deadline=/截止|最晚|到期|之前|(?:晚|早|点|半|号|日|午|分|\d)前|ddl/i.test(normalized);
+ return {date,time,deadline,owner:'',when:'',category:'本机提取'}
 }
 
 // Only expose the microphone API in Apple's Safari / home-screen environment.
@@ -328,12 +348,146 @@ function listenApple(Engine,handlers){
  return {start,stop,abort}
 }
 
+const voiceHost='https://wg-voice-b7f1221.pages.dev';
+const cloudMessage={
+ denied:'请先在微光「设置与备份 → 运动分析配对」完成本机配对。',
+ region:'OpenAI 暂不支持当前连接所在地区。请使用系统听写或本机录音。',
+ key:'微光密钥不可用或已到期，请使用本机功能。',
+ permission:'当前项目没有所需权限。',model:'此模型暂不可用，已停止处理。',
+ off:'语音服务尚未启用，可先在本机录音。',
+ quota:'API 额度已用完或已达密钥月限额，云端已停止。请保留原音或使用本机功能。',
+ busy:'请求受限，已停止云端处理，请稍后再试。',
+ lost:'连接中断，已停止云端处理。请保存原音。',
+ input:'请检查录音或文字长度。',limit:'速记限 5 分钟，请改用会议模式。',
+ short:'录音时间太短。',timeout:'连接超时，已停止云端处理。',
+ upstream:'转写或整理未完成，请保留原文和录音。'
+};
+const cloudFailure=code=>Object.assign(Error(cloudMessage[code]||cloudMessage.upstream),{code});
+async function deviceVoiceKey(){
+ let code;try{code=localStorage.getItem(pairKey)}catch{}
+ if(!code)throw cloudFailure('denied');
+ return wgEncode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('wg-voice-13:'+code))))
+}
+async function voicePost(path,body,key,signal){
+ const abort=new AbortController(),cancel=()=>abort.abort(),timer=setTimeout(cancel,60000);
+ if(signal.aborted){clearTimeout(timer);throw cloudFailure('lost')}
+ signal.addEventListener('abort',cancel,{once:true});
+ try{
+  const res=await fetch(voiceHost+path,{method:'POST',body,headers:{Authorization:'Bearer '+key},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:abort.signal});
+  const data=await res.json();
+  if(!res.ok||data.error)throw cloudFailure(data.error||'upstream');
+  return data
+ }catch(e){throw e.code&&cloudMessage[e.code]?e:cloudFailure('lost')}
+ finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
+}
+function liveChannel(key,signal,display,fail){
+ const ws=new WebSocket(voiceHost.replace('https:','wss:')+'/live');
+ let partial='',pending=[],ready=false,stopped=false,ended=false,resolve;
+ const result=new Promise(r=>resolve=r);
+ let timer=setTimeout(()=>close('timeout'),19000);
+ function close(code,final){
+  if(ended)return;ended=true;clearTimeout(timer);
+  ws.close();pending=[];
+  if(code&&!signal.aborted)fail(cloudFailure(code));
+  resolve(final||partial)
+ }
+ signal.addEventListener('abort',()=>close(),{once:true});
+ function send(data){
+  if(ended)return;
+  if(!ready){pending.push(data);return}
+  if(ws.readyState!==1||ws.bufferedAmount>900000)return close('lost');
+  ws.send(data)
+ }
+ ws.onopen=()=>sendKey();
+ function sendKey(){if(!ended)ws.send(key)}
+ ws.onmessage=({data})=>{
+  if(ended||signal.aborted)return;
+  if(data==='ready'){
+   ready=true;if(!stopped)clearTimeout(timer);
+   pending.forEach(send);pending=[];return
+  }
+  try{
+   const m=JSON.parse(data);
+   if(m.error)return close(m.error);
+   if(m.delta){partial+=m.delta;display(partial)}
+   if(typeof m.text==='string'){display(m.text||partial);close(null,m.text)}
+  }catch{close('lost')}
+ };
+ ws.onclose=ws.onerror=()=>close('lost');
+ return {
+  push(pcm){
+   // Capture is 16 kHz, Realtime PCM is 24 kHz, little endian.
+   const dest=new Int16Array(Math.ceil(pcm.length*1.5));
+   for(let i=0;i<dest.length;i++){
+    const x=i*2/3,k=Math.floor(x),a=pcm[k];
+    dest[i]=a+((pcm[k+1]??a)-a)*(x-k)
+   }
+   send(dest.buffer)
+  },
+  finish(){if(!ended){stopped=true;clearTimeout(timer);timer=setTimeout(()=>close('timeout'),28000);send('end')}return result}
+ }
+}
+function localStamp(date){
+ return [iso(date),'周'+'日一二三四五六'[date.getDay()],date.toTimeString().slice(0,17),Intl.DateTimeFormat().resolvedOptions().timeZone].join(' ')
+}
+async function readVoiceFile(file,raw,signal,part){
+ if(raw){
+  for(let i=44;i<file.size&&!signal.aborted;i+=32000){
+   await part(new Int16Array(await file.slice(i,i+32000).arrayBuffer()))
+  }
+ }else{
+  const ctx=new OfflineAudioContext(1,1,16000);
+  const buffer=await ctx.decodeAudioData(await file.arrayBuffer());
+  if(buffer.duration>1801)throw Error('请导入 30 分钟内的音频。');
+  const a=buffer.getChannelData(0);
+  for(let i=0;i<a.length&&!signal.aborted;i+=16000){
+   await part(Int16Array.from(a.subarray(i,i+16000),n=>Math.max(-32768,Math.min(32767,n*32768))))
+  }
+ }
+}
+function meetingChannel(post,signal,display,fail,preview){
+ let parts=[],samples=0,heard=false,transcript='',tail=Promise.resolve(),last=0,previous='';
+ function flush(){
+  if(!samples)return;
+  const packets=parts,n=samples,hasSound=heard;
+  parts=[];samples=0;heard=false;
+  if(!hasSound||n<1600)return;
+  tail=tail.then(async()=>{
+   if(signal.aborted)return;
+   const {text}=await post('/segment',new Blob(packets));
+   if(signal.aborted||!text.trim())return;
+   transcript+=(transcript?'\n':'')+text.trim();display(transcript);
+   if(transcript.length-last>=600){
+    const result=await post('/outline',JSON.stringify({meeting:true,stamp:preview.stamp,previous,text:transcript.slice(last)}));
+    if(signal.aborted)return;
+    previous=result.summary;
+    last=transcript.length;preview(result)
+   }
+  }).catch(fail)
+ }
+ return {
+  push(data){
+   if(signal.aborted)return;
+   let level=0;
+   for(let i=0;i<data.length;i+=8)level+=data[i]*data[i];
+   const sound=level*8>data.length*75*75;
+   heard=heard||sound;
+   samples+=data.length;parts.push(data);
+   if(samples>=16000*22||(samples>=16000*6&&!sound))flush();
+   return tail
+  },
+  async finish(){flush();await tail;return transcript}
+ }
+}
+
 function openVoice(){
  modal('语音记录',`
  <div id="voice">
   <div class="vModes" role="group" aria-label="记录方式"><button id="quickVoice" aria-pressed="true">语音待办</button><button id="meetingVoice" aria-pressed="false">会议纪要</button></div>
   <p id="vIntro"></p>
   <div id="vCapture">
+   <button id="vCloud" class="primary"></button>
+   <small class="vInfo" id="vCloudInfo">仅点 GPT 功能时，音频或文字经 Cloudflare 发送给 OpenAI。使用已配对设备，额度耗尽即停。</small>
    <button id="vApple" class="primary" hidden>${ic('mic',20)}开始系统听写</button>
    <button id="vManual" class="primary">键盘听写或粘贴文字</button>
    <small id="vPrivacy"></small>
@@ -353,11 +507,14 @@ function openVoice(){
   <div id="vClip" hidden>
    <audio id="vAudio" controls preload="metadata"></audio>
    <div class="vBar"><a id="vDownload" download>下载原音</a><button id="vReset" class="link">重新选择</button></div>
+   <button id="vCloudFile" class="primary">GPT 一键转写并整理</button>
    <button id="vPaste" class="soft full">粘贴系统转写</button>
    <button class="link full" id="vRun">用离线模型转文字</button>
    <small>系统听写只接收实时语音。离线模型首次加载约 48 MB，支持普通话。保存文字或关闭前请下载需要的原音。</small>
   </div>
   <div role="status" id="vStatus"></div>
+  <button class="link full" id="vCancel" hidden>取消联网处理</button>
+  <div id="vPreview" hidden></div>
   <div id="vReview" hidden>
    <label id="vSubject" hidden>会议标题<input id="vTitle" maxlength="120"></label>
    <label>转写原文<textarea id="vText" rows="4" placeholder="可修改文字，每行一件事"></textarea></label>
@@ -366,12 +523,14 @@ function openVoice(){
     <button id="vContinue" class="link" hidden>${ic('mic',17)}继续听写</button>
    </div>
    <div id="vExtract">
+    <button class="soft full" id="vSmart">GPT 整理文字和时间</button>
+    <label id="vSummaryBox" hidden>会议摘要<textarea rows="4" id="vSummary"></textarea></label>
     <label id="vDecisionBox" hidden>会议决定<textarea rows="2" id="vDecisions" placeholder="未识别到明确决定，可补充"></textarea></label>
-    <div class="vBar"><strong id="vHeading">待办建议</strong><button id="vAgain" class="link">按原文重新提取</button></div>
+    <div class="vBar"><strong id="vHeading">待办建议</strong><button id="vAgain" class="link">本机重新提取</button></div>
     <small id="vHelp"></small>
     <div id="vList"></div>
     <button id="vAdd" class="link">＋ 补充一项</button>
-    <label id="vSchedule"><input type="checkbox" id="vToday">把勾选的事项加入今日待办</label>
+    <label id="vSchedule"><input type="checkbox" id="vToday">无日期的勾选项加入今天</label>
     <button class="primary" id="vSave"></button>
     <button class="link full" id="vMemo">只存为笔记</button>
    </div>
@@ -401,19 +560,22 @@ function openVoice(){
  },{once:true});
  $('vTitle').value=iso()+' 会议纪要';
  function switchMode(on,manual=true){
-  if(manual&&edited&&meeting!==on&&!window.confirm('切换会按原文重新提取，覆盖手动修改的决定和行动项。继续吗？'))return;
+  if(manual&&job)return;
+  if(manual&&edited&&meeting!==on&&!window.confirm('切换会本机重新提取，覆盖手动修改的决定和行动项。继续吗？'))return;
   if(manual)chosen=true;
   if(manual&&meeting===on)return;
   meeting=on;$('vToday').checked=false;
   $('quickVoice').setAttribute('aria-pressed',String(!on));
   $('meetingVoice').setAttribute('aria-pressed',String(on));
-  $('vIntro').textContent=on?'长会议建议用「语音备忘录」录音，拷贝听写文本后在这里粘贴。请先征得参会人同意。':'说一件或多件事，用「然后」分开。';
+  $('vIntro').textContent=on?'边录边分段转写，结束后整理纪要。请先征得参会人同意。':'边说边出字，自动拆分任务、日期和时间。';
+  $('vCloud').textContent=on?'GPT 会议录音 · 分段转写':'GPT 实时速记';
+  $('vSummaryBox').hidden=!on;
   $('vManual').textContent=on?'粘贴会议转写或用键盘听写':'键盘听写或粘贴文字';
   $('vPrivacy').textContent=(apple?'系统听写可能由 Apple 处理，微光只接收文字。':'点输入框后可用键盘麦克风听写。')+'无需下载微光模型。';
   $('vSubject').hidden=$('vDecisionBox').hidden=!on;
   $('vMemo').hidden=on;
   $('vHeading').textContent=on?'行动项':'待办建议';
-  $('vHelp').textContent=on?'所有行动项都写入纪要。只勾选需要加入个人待办的项。':'勾选需要保存的待办，日期保留在文字中。';
+  $('vHelp').textContent=on?'所有行动项都写入纪要。只勾选需要加入个人待办的项。':'有日期的事项按日期安排，其余进入待安排。';
   if(!job&&!listening&&text.value)extract()
  }
  $('quickVoice').onclick=()=>switchMode(false);
@@ -480,20 +642,21 @@ function openVoice(){
  }
  $('vImport').onclick=()=>$('vFile').click();
  $('vFile').onchange=async e=>{
-  const file=e.target.files[0];e.target.value='';if(!file)return;
+  const file=e.target.files[0];e.target.value='';if(!file||job||mic)return;
+  sourceDate=new Date();
   error.textContent='';
   if(file.size>=44&&file.size<=115200044&&file.size%2===0){
    // Reopen full-length WAVs exported here, without decoding the whole file.
    const head=new Uint8Array(await file.slice(0,44).arrayBuffer());
    const match=new Uint8Array(await waveClip([],(file.size-44)/2).slice(0,44).arrayBuffer());
-   if(!active()||mic||clip||listening||!$('vReview').hidden)return;
+   if(!active()||job||mic||clip||listening||!$('vReview').hidden)return;
    if(head.every((byte,i)=>byte===match[i]))return ready(file,true)
   }
   if(!file.size||file.size>64000000){error.textContent='请选择 64 MB 以内的有效音频。';return}
   ready(file,false)
  };
  $('vStart').onclick=()=>{
-  error.textContent='';$('vCapture').hidden=true;
+  sourceDate=new Date();error.textContent='';$('vCapture').hidden=true;
   tell('等待麦克风权限…');
   mic=captureSpeech(seconds=>{
    if(!active())return;
@@ -507,24 +670,160 @@ function openVoice(){
  $('vStop').onclick=()=>mic?.stop();
  $('vReset').onclick=()=>{
   if(!window.confirm('放弃这段录音和转写，重新选择吗？'))return;
-  clearClip();$('vToday').checked=false;text.value='';list.innerHTML='';edited=false;
+  clearClip();$('vToday').checked=false;text.value='';list.innerHTML='';edited=false;summary.value='';$('vDecisions').value='';$('vTitle').value=iso()+' 会议纪要';
   $('vClip').hidden=$('vReview').hidden=true;$('vCapture').hidden=false;
   error.textContent='';tell('');run.textContent='用离线模型转文字'
  };
- const entries=()=>Array.from(list.children,row=>({title:row.querySelector('textarea').value.trim(),checked:row.querySelector('input').checked}));
+  let sourceDate=new Date(),cloudBusy=false,quotaStopped=false;
+ const summary=$('vSummary'),previewBox=$('vPreview');
+ function cloudUI(busy){
+  cloudBusy=busy;
+  for(const id of ['quickVoice','meetingVoice','vCloud','vCloudFile','vSmart','vPaste','vReset','vRun','vBack','vContinue','vApple','vStart','vManual','vImport','vTitle'])$(id).disabled=busy;
+  if(quotaStopped)for(const id of ['vCloud','vCloudFile','vSmart'])$(id).disabled=true;
+  $('vCancel').hidden=!busy||!!mic;
+  text.readOnly=busy;
+  $('vExtract').hidden=busy;
+  if(!busy){previewBox.hidden=true;$('vLive').hidden=true}
+ }
+ function renderOutline(data){
+  if(!Array.isArray(data?.tasks)||!Array.isArray(data.decisions)||typeof data.summary!=='string')throw cloudFailure('upstream');
+  if(meeting&&data.title)$('vTitle').value=data.title.slice(0,120);
+  summary.value=meeting?data.summary:'';
+  $('vDecisions').value=data.decisions.join('\n');list.replaceChildren();
+  for(const t of data.tasks)if(t.title?.trim())addEntry(t.title.slice(0,150),!meeting&&t.mine===true,t);
+  edited=true;recount()
+ }
+ async function useCloud(mode){
+  if(!active()||job||mic||listening||cloudBusy||quotaStopped)return;
+  if(mode==='text'&&!text.value.trim()){tell('请先输入要整理的文字。');return}
+  if(mode==='file'&&!clip)return;
+  if((edited||mode==='file'&&text.value)&&!confirm('重新整理会替换当前提取结果，继续吗？'))return;
+  if(!confirm((mode==='text'?'本次文字':'本次音频和文字')+'将通过微光的 Cloudflare 服务发送至 OpenAI，使用 API 额度。请确保已获参与者同意。继续吗？'))return;
+  const control=job=new AbortController(),{signal}=control;
+  const prior=text.value;let channel,key,failed,warning='',changed=false,canceled=false;
+  $('vCancel').onclick=()=>{canceled=true;control.abort();mic?.stop()};
+  function fail(e){
+   if(signal.aborted)return;
+   if(['quota','region','key','off'].includes(e.code)){
+    quotaStopped=true;
+    if(active())$('vCloudInfo').textContent=e.message
+   }
+   failed=e;control.abort();mic?.stop();
+   if(active())tell(e.message)
+  }
+  const post=(path,body)=>voicePost(path,body,key,signal);
+  const display=s=>{
+   if(signal.aborted||!active())return;
+   if(s.trim()){text.value=s;text.scrollTop=text.scrollHeight;changed=true}
+  };
+  const preview=data=>{
+   if(!active())return;
+   previewBox.hidden=false;
+   previewBox.textContent=['阶段摘要',data.summary,...data.tasks.map(x=>'• '+[x.owner,x.title,x.when].filter(Boolean).join(' '))].join('\n')
+  };
+  if(mode==='mic')sourceDate=new Date();
+  let context;
+  // On iOS the user gesture may expire before the availability check returns.
+  // Wake the audio engine here, but request the microphone only after approval.
+  if(mode==='mic'&&window.AudioContext)try{context=new AudioContext();context.resume().catch(()=>{})}catch{}
+  preview.stamp=localStamp(sourceDate);
+  audio.pause();error.textContent='';cloudUI(true);
+  $('vCapture').hidden=true;previewBox.hidden=true;
+  tell('正在检查语音服务…');
+  try{
+   key=await deviceVoiceKey();
+   await post('/check','');
+   if(signal.aborted||!active())return;
+   if(mode!=='text'){
+    const init=()=>channel=meeting||mode==='file'?meetingChannel(post,signal,display,fail,preview):liveChannel(key,signal,display,fail);
+    $('vReview').hidden=false;
+    $('vDictateBar').hidden=true;
+    if(mode==='mic'){
+     tell('等待麦克风权限…');
+     await new Promise((resolve,reject)=>{
+      mic=captureSpeech(seconds=>{
+       if(!active()||signal.aborted)return;
+       if(!seconds){
+        try{init()}catch{fail(cloudFailure('lost'));return}
+        $('vLive').hidden=false;$('vCancel').hidden=true;stayAwake();
+        tell(meeting?'会议录音中 · 停顿或约 22 秒后显示文字':'实时速记中 · 最长 5 分钟')
+       }
+       root.querySelector('.vTime').textContent=pad(Math.floor(seconds/60))+':'+pad(Math.floor(seconds%60));
+       if(!changed&&seconds>=(meeting?32:10))tell('还没收到文字，请检查麦克风。原音仍在本机录制。');
+       if(!meeting&&seconds>=300)mic.stop('已到 5 分钟。')
+      },(file,reason)=>{
+       if(active()){ready(file,true,reason);warning=reason;$('vCancel').hidden=false}
+       resolve()
+      },message=>{mic=null;reject(Error(message))},pcm=>{
+       if(!signal.aborted&&active())channel?.push(pcm)
+      },context);context=null
+     });
+    }else{
+     init();stayAwake();tell('正在分段转写录音…');
+     await readVoiceFile(clip,raw,signal,pcm=>channel.push(pcm))
+    }
+    if(signal.aborted||!active())return;
+    tell('正在接收剩余转写…');
+    await channel.finish();
+    if(signal.aborted||!active())return;
+    if(!changed)throw Error('未识别到人声。请试听原音，或使用本机听写。');
+    if(!chosen&&isMeetingSpeech(text.value))switchMode(true,false)
+   }
+   if(text.value.length>50000)throw Error('原文超过 5 万字，请分段整理。');
+   tell('正在整理事项、时间和负责人…');
+   const result=await post('/outline',JSON.stringify({meeting,stamp:preview.stamp,text:text.value}));
+   if(!active()||signal.aborted)return;
+   renderOutline(result);
+   tell(warning+'已整理，请核对日期和归属。'+(clip?'如需保留原音，请先下载。':''))
+  }catch(e){fail(e)}
+  finally{
+   context?.close().catch(()=>{});control.abort();job=null;releaseLock();
+   if(active()){
+    cloudUI(false);
+    $('vCapture').hidden=!!clip||!!text.value;
+    $('vReview').hidden=!text.value&&!clip;
+    $('vDictateBar').hidden=!!clip;
+    if(canceled){if(changed){edited=false;extract()}tell('已取消联网处理，保留现有文字。')}
+    if(failed){
+     if(changed){edited=false;extract()}
+     else text.value=prior;
+     tell(failed.message+(changed?' 已保留当前文字，以下为本机初步提取。':''))
+    }
+   }
+  }
+ }
+ $('vCloud').onclick=()=>useCloud('mic');
+ $('vCloudFile').onclick=()=>useCloud('file');
+ $('vSmart').onclick=()=>useCloud('text');
+ summary.oninput=()=>{edited=true};
+
+ const entries=()=>Array.from(list.children,row=>({
+  title:row.querySelector('textarea').value.trim(),checked:row.querySelector('input').checked,
+  date:row.querySelector('[type=date]')?.value||'',time:row.querySelector('[type=time]')?.value||'',
+  deadline:row.querySelector('select')?.value==='due',meta:row.querySelector('small')?.textContent||''
+ }));
  function recount(){
-  const n=entries().filter(x=>x.title&&x.checked).length;
+  const checked=entries().filter(x=>x.title&&x.checked),n=checked.length;
   $('vSave').textContent=meeting?'确认保存纪要'+(n?'和 '+n+' 条待办':''):'确认添加 '+n+' 条待办';
-  $('vSchedule').hidden=!n;
-  if(!n)$('vToday').checked=false;
+  $('vSchedule').hidden=!checked.some(x=>!x.date);
+  if($('vSchedule').hidden)$('vToday').checked=false;
   $('vSave').disabled=!meeting&&!n
  }
- function addEntry(title,checked){
+ function addEntry(title,checked,info){
   const row=document.createElement('div');row.className='vItem';
   row.innerHTML='<input type="checkbox" aria-label="加入我的待办"><textarea rows="1" maxlength="600" aria-label="事项内容"></textarea><button aria-label="移除这项">'+ic('close',16)+'</button>';
   row.querySelector('input').checked=checked;
   const f=row.querySelector('textarea');f.value=title;
   row.querySelector('button').onclick=()=>{edited=true;row.remove();recount()};
+  if(info){
+   const more=document.createElement('div');more.className='vDates';
+   more.innerHTML='<small></small><select aria-label="时间类型"><option value="plan">安排</option><option value="due">截止</option></select><input type="date" aria-label="事项日期"><input type="time" aria-label="事项时间">';
+   more.querySelector('small').textContent=[info.category,info.owner,info.when].filter(Boolean).join(' · ');
+   more.querySelector('select').value=info.deadline?'due':'plan';
+   more.querySelector('[type=date]').value=validDay(info.date)?info.date:'';
+   more.querySelector('[type=time]').value=info.time||'';
+   row.append(more)
+  }
   list.append(row);
   const grow=()=>{f.style.height='auto';f.style.height=Math.min(160,f.scrollHeight+3)+'px'};
   grow();f.oninput=grow;
@@ -534,28 +833,28 @@ function openVoice(){
  $('vDecisions').oninput=()=>{edited=true};
  $('vAdd').onclick=()=>{edited=true;addEntry('',!meeting).focus();recount()};
  function extract(){
-  const {decisions,tasks}=voiceOutline(text.value,meeting);
+  summary.value='';const {decisions,tasks}=voiceOutline(text.value,meeting);
   $('vDecisions').value=decisions.join('\n');list.innerHTML='';
-  for(const title of tasks)addEntry(title,!meeting);
+  for(const title of tasks)addEntry(title,!meeting,localVoiceTime(title,sourceDate));
   edited=false;recount()
  }
  text.oninput=e=>{
   if(e.isComposing||listening||job)return;
   if(!chosen&&!meeting&&!edited&&isMeetingSpeech(text.value))switchMode(true,false);
   else if(!edited)extract();
-  else tell('已保留手动修改。如需覆盖，请点「按原文重新提取」。')
+  else tell('已保留手动修改。如需覆盖，请点「本机重新提取」。')
  };
  text.oncompositionend=()=>text.oninput({});
  $('vAgain').onclick=()=>{
   if(!edited||window.confirm('用原文重新提取，覆盖手动修改的决定和事项吗？')){extract();tell('已重新提取')}
  };
  run.onclick=async()=>{
-  if(job){job.abort();return}
+  if(cloudBusy)return;if(job){job.abort();return}
   if(!clip)return;
   if(!raw&&audio.duration>1800){error.textContent='请导入 30 分钟内的音频。';return}
   if(text.value&&!window.confirm('重新转写会覆盖当前文字和提取结果，继续吗？'))return;
   audio.pause();job=new AbortController();stayAwake();
-  $('vPaste').disabled=true;error.textContent='';run.textContent='取消转写';$('vReset').disabled=true;
+  $('vCloudFile').disabled=$('vPaste').disabled=true;error.textContent='';run.textContent='取消转写';$('vReset').disabled=true;
   text.readOnly=true;$('vExtract').hidden=true;tell('读取音频…');
   const signal=job.signal,previous=text.value;let changed=false;
   try{
@@ -572,28 +871,34 @@ function openVoice(){
    releaseLock();job=null;
    if(active()){
     if(signal.aborted)tell('已取消，保留已有文字。');
-    $('vPaste').disabled=false;run.textContent='重新离线转写';$('vReset').disabled=false;text.readOnly=false;
+    $('vCloudFile').disabled=quotaStopped;$('vPaste').disabled=false;run.textContent='重新离线转写';$('vReset').disabled=false;text.readOnly=false;
     $('vReview').hidden=$('vExtract').hidden=false;if(changed||!previous)extract()
    }
   }
  };
  async function save(memoOnly){
-  if(job||listening||dlg.dataset.busy)return;
+  if(job||listening||mic||dlg.dataset.busy)return;
   const original=text.value.trim(),items=entries().filter(x=>x.title),now=new Date().toISOString();
-  const batch=[],known=new Set(rows.filter(x=>['inbox','task','plan'].includes(x.type)&&!x.done).map(x=>x.title));
-  const make=x=>({id:newId(),...validate({...x,updated:now,day:iso()})});
+  const batch=[],known=new Set(rows.filter(x=>['inbox','task','plan'].includes(x.type)&&!x.done).map(x=>JSON.stringify([x.title,x.type==='inbox'?'':x.day,x.deadline||x.time||''])));
+  const make=x=>({id:newId(),...validate({updated:now,day:iso(),...x})});
   let duplicates=0;
   try{
    if(meeting||memoOnly){
     if(!original)throw Error('请先填写原文。');
     const decisions=$('vDecisions').value.trim(),title=meeting?$('vTitle').value.trim():original.split('\n')[0].slice(0,42);
-    const note=meeting?[decisions?'会议决定\n'+decisions:'',items.length?'行动项\n'+items.map(i=>'• '+i.title).join('\n'):'','转写原文\n'+original].filter(Boolean).join('\n\n'):original;
-    batch.push(make({type:'memo',title,note,tags:[meeting?'会议纪要':'语音'],pinned:false}))
+    const note=meeting?[summary.value.trim()?'会议摘要\n'+summary.value.trim():'',decisions?'会议决定\n'+decisions:'',items.length?'行动项\n'+items.map(i=>'• '+[i.title,i.meta,i.date?(i.deadline?'截止 ':'安排 ')+i.date:'',i.time].filter(Boolean).join('  ')).join('\n'):'','转写原文\n'+original].filter(Boolean).join('\n\n'):original;
+    const blocks=note.length<=50000?[note]:note.match(/[\s\S]{1,24500}/gu)||[''];
+    blocks.forEach((part,i)=>batch.push(make({type:'memo',title:blocks.length>1?title.slice(0,135)+' · '+(i+1)+'/'+blocks.length:title,note:part,tags:[meeting?'会议纪要':'语音'],pinned:false})))
    }
    if(!memoOnly)for(const item of items.filter(x=>x.checked)){
-    if(known.has(item.title)){duplicates++;continue}
-    known.add(item.title);
-    batch.push(make($('vToday').checked?{type:'plan',title:item.title.slice(0,160),note:item.title.slice(160)}:{type:'inbox',title:item.title}))
+    const day=item.date||($('vToday').checked?iso():'');
+    if(item.time&&!day)throw Error('有时间但缺少日期，请补日期或勾选加入今天。');
+    const id=JSON.stringify([day?item.title.slice(0,160):item.title,day,day?item.time:'']);
+    if(known.has(id)){duplicates++;continue}
+    known.add(id);
+    batch.push(make(day?{type:item.deadline?'task':'plan',day,title:item.title.slice(0,160),
+     note:[item.title.slice(160),item.meta==='本机提取'?'':item.meta].filter(Boolean).join(' ').slice(0,600),
+     ...(item.deadline?{due:day,deadline:item.time}:{time:item.time})}:{type:'inbox',title:item.title}))
    }
    if(!batch.length)throw Error(duplicates?'相同待办已存在。':'请勾选要加入的待办。');
    dlg.dataset.busy='1';sheet.inert=true;
@@ -611,7 +916,7 @@ function openVoice(){
 
 function openMenu(){
  const options=[['go:home','安排与截止','date'],['go:graph','科研笔记与星图','graph'],['go:life','生活与运动','life'],['shelf:todo','未完成的事','check'],['shelf:pin','置顶笔记','flag'],['newMore','更多记录方式','plus'],['settings','设置与备份','tune']];
- modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.4 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
+ modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v13.0 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
 }
 function chooseType(){
  modal('这条想怎么记？','<div class="simpleMenu">'+[['memo','普通笔记','notes'],['inbox','待办','check'],['research','科研笔记','graph']].map(([k,v,i])=>btn('setMode:'+k,v,ic(i,19)+v+(mode===k?ic('check',17):''),'menuChoice')).join('')+'</div>')
@@ -923,7 +1228,7 @@ function quick(text='',reply=''){
  };
  if(!reply)field.focus()
 }
-const release='12.4-bff64f84fb';
+const release='13.0-b8b1675915';
 let registration,checking,available=false,refreshing=false,cacheLabel='本机保存';
 function setCacheLabel(value){
  cacheLabel=value;
