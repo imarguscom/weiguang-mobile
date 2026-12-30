@@ -467,7 +467,7 @@ function openVoice(){
 
 function openMenu(){
  const options=[['go:home','安排与截止','date'],['go:graph','科研笔记与星图','graph'],['go:life','生活与运动','life'],['shelf:todo','未完成的事','check'],['shelf:pin','置顶笔记','flag'],['newMore','更多记录方式','plus'],['settings','设置与备份','tune']];
- modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.2 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
+ modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.3 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
 }
 function chooseType(){
  modal('这条想怎么记？','<div class="simpleMenu">'+[['memo','普通笔记','notes'],['inbox','待办','check'],['research','科研笔记','graph']].map(([k,v,i])=>btn('setMode:'+k,v,ic(i,19)+v+(mode===k?ic('check',17):''),'menuChoice')).join('')+'</div>')
@@ -779,7 +779,7 @@ function quick(text='',reply=''){
  };
  if(!reply)field.focus()
 }
-const release='12.2-e4e5f2c2fe';
+const release='12.3-58fc6c92b2';
 let registration,checking,available=false,refreshing=false,cacheLabel='本机保存';
 function setCacheLabel(value){
  cacheLabel=value;
@@ -988,7 +988,7 @@ function reportCard(){
  const v=currentReport;
  const stamp=v?new Date(v.issued).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
  if(v&&Date.now()-v.issued<604800000)return '<aside class="reportTile"><small>运动与睡眠　'+esc(v.start)+' 至 '+esc(v.end)+'</small><p>'+esc(v.summary)+'</p><strong>下一步　'+esc(v.step)+'</strong><small>'+esc(v.coverage)+' · '+esc(stamp)+' 更新'+(reportState?' · '+esc(reportState):'')+'</small></aside>';
- return reportState?'<p class="muted">'+esc(reportState)+'</p>':''
+ return reportState?'<div class="wgFoot"><small>'+esc(reportState)+'</small>'+(pulling?'':btn('retryReport','重试','','link'))+'</div>':''
 }
 function reportMenu(){
  if(!relayUrl)return '';
@@ -997,48 +997,93 @@ function reportMenu(){
 function pairScreen(){
  if(!relayUrl)return;
  const paired=!!localStorage.getItem(pairKey);
- modal('运动分析',paired?'<p>已配对。打开微光会自动检查最新报告。解除配对会移除这台设备上的报告和读取凭据。</p>'+btn('unpair','解除本机配对','','danger'):'<p>粘贴 Mac 上的私人配对码。只需一次，以后打开微光就能看报告。请勿分享配对码。</p><input id="pairCode" type="password" aria-label="配对码" autocomplete="off" autocapitalize="off" spellcheck="false">'+btn('pair','配对','','primary'))
+ modal('运动分析',paired?'<p><span id="pairStatus">'+esc(reportState||(currentReport?'已收到报告':'已在本机配对'))+'</span></p><p>打开微光时自动更新。解除配对会移除本机凭据与缓存。</p>'+btn('retryReport','重新同步','','soft full')+btn('unpair','解除本机配对','','danger'):'<p>粘贴 Mac 上的私人配对码。只需一次，以后打开微光就能看报告。请勿分享配对码。</p><input id="pairCode" type="password" aria-label="配对码" autocomplete="off" autocapitalize="off" spellcheck="false">'+btn('pair','配对','','primary'))
 }
+const pairProof='lxf_ZWPRzMREwGwexZDkI-RTjfjBylQaUEkVKXhuEbQ';
+const reportEndpoints=[relayUrl,'https://wg-report-b7f1221.pages.dev/latest'].filter(Boolean);
+const normalizePair=s=>s.trim().replace(/[\s\u200B\u200E\u200F\uFEFF]/g,'').replace(/[。．]/g,'.');
+let activeRead=null;
 function updateSlot(){
- const slot=$('reportSlot');if(slot)slot.innerHTML=reportCard()
+ const slot=$('reportSlot');if(slot)slot.innerHTML=reportCard();
+ const status=$('pairStatus');if(status)status.textContent=reportState||(currentReport?'已收到报告':'已在本机配对')
 }
-async function pullReport(code){
- if(!relayUrl||pulling)return;
- let creds;
- try{creds=code||localStorage.getItem(pairKey)}catch{return}
- if(!creds)return;
- if(!/^WG10\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(creds)){if(code)$('err').textContent='配对码不完整';return}
+async function receiveReport(endpoint,token,key,signal){
+ const r=await fetch(endpoint,{headers:{Authorization:'Bearer '+token},referrerPolicy:'no-referrer',credentials:'omit',redirect:'error',cache:'no-store',signal});
+ if(r.status===204)return null;
+ if(r.status===401||r.status===403)throw Error('denied');
+ if(r.status!==200)throw Error('server');
+ const data=new Uint8Array(await r.arrayBuffer());
+ try{return {data,v:await openReport(data,key)}}
+ catch(e){throw Error(e?.message?.includes('过期')?'expired':'decode')}
+}
+async function readLatest(token,key){
+ const job=new AbortController();activeRead=job;
+ const timer=setTimeout(()=>job.abort(),12000);
+ try{
+  return await Promise.any(reportEndpoints.map(u=>receiveReport(u,token,key,job.signal).then(result=>{
+   if(!result)throw Error('empty');
+   return result
+  })))
+ }catch(e){
+  const reasons=(e.errors||[e]).map(x=>x.message);
+  if(reasons.includes('empty'))return null;
+  if(reasons.includes('expired'))throw Error('上一份报告已过期，等待下一份');
+  if(reasons.includes('decode'))throw Error('收到的报告无法解密，已保留上次结果');
+  if(reasons.includes('denied'))throw Error('服务拒绝读取，请检查配对权限');
+  throw Error('暂时连不上报告服务，联网后会再试')
+ }finally{clearTimeout(timer);job.abort();if(activeRead===job)activeRead=null}
+}
+async function pullReport(input){
+ if(!relayUrl)return;
+ const pairing=typeof input==='string';
+ const field=pairing?$('pairCode'):null;
+ const error=msg=>{if(field&&field===$('pairCode'))$('err').textContent=msg};
+ if(pulling){error('正在连接，请稍候');return}
+ let creds;try{creds=pairing?normalizePair(input):localStorage.getItem(pairKey)}catch{error('无法使用本机存储，请检查浏览器设置。');return}
+ if(!creds&&!pairing)return;
+ if(!/^WG10\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(creds)){error('配对码不完整，请从 Mac 复制完整的微光配对码。');return}
  const [,token,key]=creds.split('.');
- if(code)$('err').textContent='';
- const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9500);
  pulling=true;
  try{
-  if(!code){
-   const cache=localStorage.getItem(cacheKey);
-   if(cache)try{currentReport=await openReport(wgDecode(cache),key);updateSlot()}catch{localStorage.removeItem(cacheKey);currentReport=null}
+  if(pairing){
+   error('');
+   if(!globalThis.crypto?.subtle){error('请在 Safari 用安全链接打开微光。');return}
+   const proof=wgEncode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('weiguang-pair-v1:'+creds))));
+   if(proof!==pairProof){error('配对码不匹配，请从 Mac 重新复制。');return}
+   if(!dlg.open||!field||field!==$('pairCode')||normalizePair(field.value)!==creds)return;
+   try{
+    localStorage.setItem(pairKey,creds);
+    if(localStorage.getItem(pairKey)!==creds)throw Error();
+   }catch{error('配对码正确，但浏览器无法保存。请检查可用空间和网站存储权限。');return}
+   field.value='';dlg.close();notify('已在本机配对，正在取回报告')
   }
-  const r=await fetch(relayUrl,{headers:{Authorization:'Bearer '+token},referrerPolicy:'no-referrer',credentials:'omit',redirect:'error',cache:'no-store',signal:abort.signal});
-  if(![200,204].includes(r.status))throw Error('配对码无效或服务不可用');
-  const data=r.status===200?new Uint8Array(await r.arrayBuffer()):null;
-  const v=data?await openReport(data,key):null;
-  if(code){
-   if(!dlg.open||!$('pairCode')||$('pairCode').value.trim()!==code)return;
-   localStorage.setItem(pairKey,code);dlg.close();notify('配对完成')
-  }
+  const cache=localStorage.getItem(cacheKey);
+  if(cache)try{currentReport=await openReport(wgDecode(cache),key)}catch{currentReport=null;localStorage.removeItem(cacheKey)}
+  reportState=currentReport?'':'已配对，正在同步…';updateSlot();
+  const fresh=await readLatest(token,key);
   if(localStorage.getItem(pairKey)!==creds)return;
-  if(v&&(!currentReport||currentReport.issued<=v.issued)){
-   localStorage.setItem(cacheKey,wgEncode(data));currentReport=v
+  if(fresh&&(!currentReport||currentReport.issued<=fresh.v.issued)){
+   currentReport=fresh.v;
+   try{localStorage.setItem(cacheKey,wgEncode(fresh.data))}catch{reportState='报告已读取，但未能离线缓存';return}
   }
-  reportState=v?'':currentReport?'显示上次报告':'已配对，等待新报告'
- }catch{
-  if(code){if($('pairCode'))$('err').textContent='配对未完成，请检查网络和配对码。'}
-  else if(localStorage.getItem(pairKey)===creds)reportState=currentReport?'离线，显示上次报告':'暂未取到报告'
- }finally{clearTimeout(timer);pulling=false;updateSlot()}
+  reportState=fresh?'':currentReport?'显示缓存报告':'已配对，等待新报告'
+ }catch(e){
+  const msg=/^(暂时连不上|上一份报告|收到的报告|服务拒绝)/.test(e.message)?e.message:'暂时无法更新，请稍后重试';
+  reportState=(currentReport?'显示缓存报告 · ':'已在本机配对 · ')+msg
+ }finally{pulling=false;updateSlot()}
 }
 function unlink(){
- if(pulling){notify('正在同步，请稍后再试');return}
  if(!window.confirm('解除本机配对并清除缓存报告？'))return;
+ activeRead?.abort();
  localStorage.removeItem(pairKey);localStorage.removeItem(cacheKey);currentReport=null;reportState='';dlg.close();updateSlot()
+}
+function showRequestedPairing(){
+ if(!relayUrl||dlg.open)return;
+ const u=new URL(location.href);
+ if(u.searchParams.get('pair')!=='1')return;
+ u.searchParams.delete('pair');
+ history.replaceState(null,'',u.pathname+u.search+u.hash);
+ try{if(!localStorage.getItem(pairKey))pairScreen()}catch{notify('此浏览器无法保存配对，请检查网站存储权限')}
 }
 
 function settings(){
@@ -1105,6 +1150,7 @@ document.addEventListener('click',e=>{
   case 'setMode':mode=arg;dlg.close();render();$('thought').focus();break;
   case 'more':limit+=30;render();break;
   case 'healthManual':modal('手动导入','<p>仅用于已有的快捷指令结果。若运行时卡顿，可以跳过这一步。</p>'+btn('healthImport','从剪贴板导入','','primary')+btn('healthPaste','手动粘贴','','soft full')+btn('healthGuide','导入说明','','link full'));break;
+  case 'retryReport':pullReport();break;
   case 'reportSettings':pairScreen();break;
   case 'pair':pullReport($('pairCode').value.trim());break;
   case 'unpair':unlink();break;
@@ -1148,7 +1194,7 @@ document.addEventListener('visibilitychange',async()=>{
  if(!saving){await reload();if(!saving)render()}pullReport()
 });
 (async()=>{
- try{await requestDB();await reload();render();prepareOffline();pullReport();window.addEventListener('online',()=>{if(!document.hidden)pullReport()})}
+ try{await requestDB();await reload();render();prepareOffline();showRequestedPairing();pullReport();window.addEventListener('online',()=>{if(!document.hidden)pullReport()})}
  catch{allow=false;ui.innerHTML=empty('无法打开本机存储，请用普通 Safari 窗口打开，并检查设备可用空间。')}
 
 })();
