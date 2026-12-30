@@ -28,7 +28,7 @@ const empty=s=>'<p class="empty">'+s+'</p>';
 const wk='日一二三四五六';
 function fmt(d){const t=dayOf(d);return (t.getMonth()+1)+'月'+t.getDate()+'日'}
 const rel=d=>d===iso()?'今天':d===shift(iso(),1)?'明天':d===shift(iso(),-1)?'昨天':fmt(d);
-let db,rev=0,rows=[],tab='notes',selected=iso(),filter='todo',count=0,pending,toastTimer,activeNode='',previewBack,allow=true;
+let db,rev=0,rows=[],tab=location.hash==='#life'?'life':'notes',selected=iso(),filter='todo',count=0,pending,toastTimer,activeNode='',previewBack,allow=true;
 
 const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const requestDB=()=>new Promise((resolve,reject)=>{
@@ -162,7 +162,7 @@ function list(a,msg='暂时没有记录'){
 function late(x){let t=new Date();return !x.done&&!!x.due&&x.due+(x.deadline||'23:59')<iso(t)+pad(t.getHours())+':'+pad(t.getMinutes())}
 function lifeStats(d){
  let w=amount(rows,'water',d),h=amount(rows,'sleep',d);
- return '<div class="stats">'+[['water','饮水',w?w+' <small>ml</small>':'未记录'],['sleep','睡眠',h?Math.floor(h/60)+' <small>时</small> '+h%60+' <small>分</small>':'未记录']].map(([k,l,v])=>
+ return '<div class="stats">'+[['water','饮水',w?w+' <small>ml</small>':'未记录'],['sleep',healthDay(rows,d)?.metrics.sleep?'睡眠 · 健康':'睡眠',h?Math.floor(h/60)+' <small>时</small> '+h%60+' <small>分</small>':'未记录']].map(([k,l,v])=>
  btn('new:'+k,'记录'+l,'<span class="statname">'+ic(k,19)+l+'</span><strong>'+v+'</strong><span class="statadd">'+ic('plus',18)+'</span>','stat '+k)).join('')+'</div>'
 }
 function home(){
@@ -185,7 +185,7 @@ function study(){
 }
 function life(){
  let a=rows.filter(x=>['water','sleep','plan'].includes(x.type)&&x.day===selected);
- return pageTitle('生活',fmt(selected)+' · 星期'+wk[dayOf(selected).getDay()],btn('calendar','切换日期',ic('date'),'icon pale'))+week()+lifeStats(selected)+
+ return pageTitle('生活',fmt(selected)+' · 星期'+wk[dayOf(selected).getDay()],btn('calendar','切换日期',ic('date'),'icon pale'))+week()+lifeStats(selected)+healthPanel()+
  '<section>'+title('当天记录',add('plan','计划'))+list(a,'点上方的加号记录饮水或睡眠。')+'</section>'
 }
 function graph(){
@@ -218,8 +218,9 @@ function input(k,label,v='',t='text',extra=''){
 }
 function area(k,title,v='',limit=600){return '<label>'+title+'<textarea rows="3" name="'+k+'" maxlength="'+limit+'">'+esc(v)+'</textarea></label>'}
 function submit(label){return '<button class="primary" type="submit">'+label+'</button>'}
-const options=t=>'<label>类型<select name="type">'+Object.entries(kinds).filter(([k])=>!['memo','research','inbox'].includes(k)).map(([k,l])=>'<option value="'+k+'" '+(k===t?'selected':'')+'>'+l+'</option>').join('')+'</select></label>';
+const options=t=>'<label>类型<select name="type">'+Object.entries(kinds).filter(([k])=>!['memo','research','inbox','health'].includes(k)).map(([k,l])=>'<option value="'+k+'" '+(k===t?'selected':'')+'>'+l+'</option>').join('')+'</select></label>';
 function editor(x){
+ if(x.type==='health')return healthDetail(x);
  if(x.type==='inbox')return capture(x);
  if(isPage(x))return noteEditor(x);
  let body='', type=x.type, day=x.day||selected;
@@ -257,6 +258,7 @@ function editor(x){
  };
 }
 function summary(x){
+ if(x.type==='health')return healthSummary(x);
  if(isPage(x))return noteDetails(x);
  return '<article><small>'+kinds[x.type]+'</small><strong>'+esc(nameOf(x))+'</strong><p>'+(['task','plan'].includes(x.type)?(x.done?'已完成':'待完成')+' · 计划 ':'记录于 ')+x.day+' '+(x.time||'')+(x.due?'<br>截止 '+x.due+' '+(x.deadline||''):'')+'</p>'+(x.note?'<p>'+esc(x.note)+'</p>':'')+'</article>'
 }
@@ -273,10 +275,15 @@ function preview(op,old,next,back,restore){
 async function confirmChange(id){
  const p=pending;if(!p||p.id!==Number(id)||dlg.dataset.busy)return;
  dlg.dataset.busy='1';sheet.inert=true;
- const merge=value=>p.restore?p.restore.concat(rows):p.old?rows.map(r=>r.id===p.old.id?value:r).filter(Boolean):[value,...rows];
+ const merge=value=>p.health?p.health.concat(rows.filter(r=>!p.health.some(x=>x.id===r.id))):p.restore?p.restore.concat(rows):p.old?rows.map(r=>r.id===p.old.id?value:r).filter(Boolean):[value,...rows];
  try{
    if(p.rev!==rev)throw Error('内容已经更新，请重新打开记录。');
    await storeRows(merge(p.next),p.rev);
+   if(p.health){
+    selected=p.health[0].day;
+    const m=p.health[0].metrics;
+    if(m[healthFocus]==null)healthFocus=healthMetrics.find(k=>m[k]!=null)
+   }
    let message='微光 · '+p.op+'成功'+(p.next?' · '+kinds[p.next.type]:'');
    if(p.next){
      if(p.next.type==='inbox')shelf='all';
@@ -364,18 +371,88 @@ function scheduleItem(x){
   }catch(err){$('err').textContent=err.message}
  }
 }
+let healthFocus='steps',trendEnd='';
+const watchIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="4"/><path d="M8 5l1-3h6l1 3M8 19l1 3h6l1-3M8 12h2l1-3 2 6 1-3h2"/></svg>';
+const shortcutLink='<a class="wgInstall" href="./WeiguangHealth.shortcut" download="微光健康.shortcut">添加「微光健康」快捷指令 ↗</a>';
+function reading(k,v){
+ if(v==null)return '—';
+ if(k==='sleep')return Math.floor(v/60)+'时'+pad(v%60)+'分';
+ if(k==='distance')return +(v.toFixed(v<0.01?3:2))+'';
+ return String(v)
+}
+function healthSummary(row){
+ const m=row.metrics;
+ const items=healthMetrics.filter(k=>m[k]!=null).map(k=>healthNames[k]+' '+reading(k,m[k])+(k==='sleep'?' · '+m.onset.replace('T',' ')+' 入睡':' '+healthUnits[k]));
+ return '<article><strong>'+row.day+'</strong><p>'+items.join('<br>')+'</p></article>'
+}
+function healthPanel(){
+ const current=healthDay(rows,selected),m=current?.metrics||{},end=selected>=shift(iso(),-6)?iso():(trendEnd&&selected<=trendEnd&&selected>=shift(trendEnd,-6)?trendEnd:selected);
+ trendEnd=end;
+ const days=Array.from({length:7},(_,i)=>shift(end,i-6));
+ const weekData=days.map(d=>healthDay(rows,d)?.metrics||{});
+ const head='<section class="wgHealth">'+title('<span class="wgTitle">'+watchIcon+'Apple 健康</span>',btn('healthImport','导入健康数据','导入','soft'));
+ const help=btn('healthGuide','导入说明','','link');
+ if(!rows.some(x=>x.type==='health'))return head+'<p>从 iPhone 导入睡眠、步数、步行与跑步距离、静息心率和活动能量，查看七天变化。</p>'+shortcutLink+'<p>首次添加并运行，允许读取后，回到这里点「导入」。</p><div class="wgFoot">'+help+btn('healthPaste','手动粘贴','','link')+'</div></section>';
+ const k=healthFocus,values=weekData.map(r=>r[k]),peak=Math.max(1,...values.map(n=>n||0));
+ const metrics=['steps','distance','hr','energy','sleep'].map(key=>{
+  const v=m[key],sleep=key==='sleep';
+  const desc=sleep&&v!=null?' · '+(m.onset.slice(0,10)===selected?'':'前一天 ')+m.onset.slice(-5)+' 入睡':'';
+  return btn('hMetric:'+key,'查看'+healthNames[key]+'七天趋势','<span>'+healthNames[key]+desc+'</span><b>'+reading(key,v)+(sleep||v==null?'':' <small>'+healthUnits[key]+'</small>')+'</b>','wgMeasure '+(sleep?'wide ':'')+(k===key?'picked':''))
+ }).join('');
+ const bars=days.map((d,i)=>{
+  const v=values[i],n=v==null?'—':k==='sleep'?+(v/60).toFixed(1):reading(k,v);
+  const label=fmt(d)+' '+(v==null?'无记录':n+' '+healthUnits[k]);
+  return btn('hDay:'+d,label,'<b>'+n+'</b><span><i style="height:'+(v==null?0:Math.max(2,Math.round(v/peak*100)))+'%"></i></span><small>'+(d===iso()?'今':dayOf(d).getDate()+'日')+'</small>','wgBar '+(d===selected?'picked':''))
+ }).join('');
+ const manual=m.sleep&&rows.some(x=>x.type==='sleep'&&x.day===selected);
+ return head+'<p>'+fmt(selected)+(current?' · 点选指标看趋势':' · 暂无健康汇总')+'</p><div class="wgMeasures">'+metrics+'</div>'+
+ (manual?'<p>睡眠优先显示健康数据。手动记录已保留，不重复相加。</p>':'')+
+ '<div class="wgLegend"><b>'+healthNames[k]+' · '+healthUnits[k]+'</b><span>'+fmt(days[0])+' – '+fmt(end)+'</span></div><div class="wgBars">'+bars+'</div><p>点日期查看当天 · 横杠表示未记录</p>'+
+ '<div class="wgFoot">'+help+btn('healthPaste','手动粘贴','','link')+(current?btn('edit:'+current.id,'管理当天数据','','link'):'')+'</div></section>'
+}
+function healthGuide(){
+ modal('从 Apple 健康导入','<article><strong>1　首次添加</strong>'+shortcutLink+'<p>若只下载了文件，在 iPhone「文件」的下载项里点开它，添加到「快捷指令」。</p></article><article><strong>2　运行「微光健康」</strong><p>首次按提示允许读取需要的项目。取近八天样本以覆盖跨夜睡眠，临时复制到本机剪贴板。请勿粘贴到其他地方。</p></article><article><strong>3　五分钟内回到微光</strong><p>点「导入」，允许粘贴，核对后确认。下次只要重复第 2、3 步。</p></article>'+btn('healthPaste','手动粘贴','','soft full')+
+ '<p class="muted">仅保存近七天内有变化的每日汇总，历史汇总保留在本机。优先取手表来源，缺少时可取其他来源，数值可能与健康 App 有差异。睡眠归到醒来日，入睡取最长一段的起点。静息心率取当日最后一笔。饮水仍手动记录。</p>')
+}
+function healthPaste(message='在下方长按，粘贴「微光健康」的结果。'){
+ modal('手动粘贴','<p class="muted">'+esc(message)+'</p><label>快捷指令结果<textarea id="hInput" rows="3" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="5000000" placeholder="仅在本机解析"></textarea></label>'+btn('hPreview','预览汇总','','primary')+btn('healthGuide','如何添加快捷指令','','link full'))
+}
+async function readHealth(){
+ if(!navigator.clipboard?.readText)return healthPaste();
+ let raw;
+ try{raw=await navigator.clipboard.readText()}catch{return healthPaste('无法直接读取剪贴板，请长按下方输入框粘贴。')}
+ if(!dlg.open&&tab==='life')previewHealth(raw)
+}
+function previewHealth(raw){
+ let result;
+ try{result=parseHealth(raw)}catch(e){return healthPaste(e.message)}
+ const {data,duplicate,warnings,seenWatch,other}=result;
+ const changes=diffHealth(data,rows);
+ const missing=healthMetrics.filter(k=>!data.some(d=>d.metrics[k]!=null)).map(k=>healthNames[k]);
+ const source=seenWatch?(other?'部分指标使用其他来源。':'优先取手表记录。'):'未识别到手表名称，使用可用的健康来源。';
+ const info='<p class="muted">'+source+(missing.length?'本次未读到'+missing.join('、')+'。':'')+(duplicate?'已过滤 '+duplicate+' 条重复样本。':'')+warnings.map(s=>'<br>'+esc(s)).join('')+'</p>';
+ if(!changes.length)return modal('已是最新',info+'<article>这 '+data.length+' 天的数据没有变化，未重复保存。</article>'+btn('close','知道了','','primary'));
+ const id=++count;
+ const details=changes.map(({old,next})=>'<small>'+(old?'更新当天汇总':'新增当天汇总')+'</small>'+healthSummary(next)+(old?'<details><summary>查看更新前的数据</summary>'+healthSummary(old)+'</details>':'')).join('');
+ modal('核对健康汇总 #'+id,'<p>共 '+changes.length+' 天，尚未写入。同日同项会替换，缺失项和手动记录保留。仅存本机，不随笔记备份导出。</p>'+info+details+btn('confirm:'+id,'确认 '+id+' · 导入','','primary')+btn('close','取消','','link full'));
+ pending={id,rev,op:'导入健康数据',health:changes.map(c=>c.next)}
+}
+function healthDetail(row){
+ modal('当天健康汇总',healthSummary(row)+'<p class="muted">删除仅影响微光本机汇总，保留 Apple 健康和手动记录。下次导入仍可重新读取近七天的数据。</p>'+btn('delete:'+row.id,'删除当天健康汇总','','danger'))
+}
+
 function settings(){
  modal('设置与备份','<article><strong>本机记录 · '+rows.length+' 条</strong><p>笔记、计划和打卡保存在当前浏览器或主屏幕网页中，不会自动传到其他设备。清除网站数据、移除主屏幕网页或更换手机前请导出备份。</p></article>'+
  btn('export','导出备份',ic('save',19)+'导出 JSON 备份','primary')+btn('import','从备份恢复','','soft full')+
- '<p class="muted">备份包含明文记录，请妥善保存。恢复前可预览，相同编号不会重复导入。</p><article><strong>在 iPhone 上使用</strong><p>在 Safari 点共享，选择「添加到主屏幕」。建议先添加，再从主屏幕开始记录。等左上角显示「离线可用」再断网。</p></article>')
+ '<p class="muted">备份不包含导入的健康汇总。其他记录为明文，请妥善保存。恢复前可预览，相同编号不会重复导入。</p><article><strong>在 iPhone 上使用</strong><p>在 Safari 点共享，选择「添加到主屏幕」。建议先添加，再从主屏幕开始记录。等左上角显示「离线可用」再断网。</p></article>')
 }
 function search(){
  modal('搜索记忆','<input id="search" type="search" placeholder="名称、方向、备注或日期" aria-label="关键词"><div id="matches"></div>');
- const f=$('search');f.oninput=()=>{$('matches').innerHTML=list(rows.filter(x=>[nameOf(x),x.note,x.direction,x.source,...(x.tags||[]),x.day,x.due,kinds[x.type]].join(' ').toLowerCase().includes(f.value.trim().toLowerCase())),'没有匹配的记录')};
+ const f=$('search');f.oninput=()=>{$('matches').innerHTML=list(rows.filter(x=>x.type!=='health'&&[nameOf(x),x.note,x.direction,x.source,...(x.tags||[]),x.day,x.due,kinds[x.type]].join(' ').toLowerCase().includes(f.value.trim().toLowerCase())),'没有匹配的记录')};
  f.oninput();f.focus()
 }
 function backup(){
- const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({format:'weiguang.mobile.1',rows:rows.map(({shared,failed,...fields})=>fields)},null,2)],{type:'application/json'}));
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({format:'weiguang.mobile.1',rows:rows.filter(r=>r.type!=='health').map(({shared,failed,...fields})=>fields)},null,2)],{type:'application/json'}));
  a.href=url;a.download='微光-'+iso()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 $('file').onchange=async e=>{
@@ -395,6 +472,12 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(!b||!allow)return;
  const [act,arg]=b.dataset.a.split(':'),record=rows.find(x=>x.id===arg);
  switch(act){
+  case 'healthImport':readHealth();break;
+  case 'healthGuide':healthGuide();break;
+  case 'healthPaste':healthPaste();break;
+  case 'hPreview':{const t=$('hInput'),s=t.value;t.value='';previewHealth(s);break}
+  case 'hMetric':healthFocus=arg;render();break;
+  case 'hDay':selected=arg;render();break;
   case 'inbox':openInbox();break;
   case 'capture':capture({});break;
   case 'arrange':if(record?.type==='inbox')scheduleItem(record);break;
