@@ -1,7 +1,7 @@
 'use strict';
 const scope=self.registration.scope;
 const prefix='wg:'+scope+':';
-const version=prefix+'10.1';
+const version=prefix+'11.1';
 const shell=['./','./index.html','./style.css','./app.js','./model.js','./landscape.svg','./app.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
 const known=new Set(shell.map(x=>new URL(x,scope).href));
 self.addEventListener('install',event=>event.waitUntil((async()=>{

@@ -308,3 +308,25 @@ nav{width:min(420px,calc(100% - 30px));border:1px solid #eae9f3;border-radius:28
 #matches .stream{margin-top:10px}
 @media(max-width:385px){.fastTools{gap:1px}.captureMode{padding:0 6px}.streamFilter{padding:0 7px}#commitText{padding:0 10px}}
 @media(max-width:355px){.captureMode svg,#commitText svg,.findAll svg{display:none}.captureMode{padding:0 8px}#frame{padding:0 11px}.streamHead{gap:2px}}
+#nav[hidden]{display:none}
+body{padding-bottom:calc(36px + env(safe-area-inset-bottom))}
+header{height:68px}
+.homeBack{color:#5141bc;min-height:44px;font-weight:600}
+.dawn{background-position:center 54%;padding:22px 18px}
+.dawn h1{display:flex;align-items:baseline;gap:12px;font-size:1.35rem;margin:0}
+.dawn h1 small{font-size:.9rem}
+.typeMore{height:42px;min-width:42px;border-radius:50px;color:#655c87;background:#f6f5fc}
+.typeMore:not(:has(svg:only-child)){padding:0 10px}
+#commitText{min-width:78px;border-radius:22px}
+.recentLabel{font-size:.9rem;color:#6c6880;font-weight:560;margin:24px 5px 10px}
+.listTitle{font-size:1.35rem;margin:8px 0 16px}
+.streamRow{gap:8px}
+.streamText{padding:16px 2px}
+.streamText b{font-weight:540}
+.streamText small{font-size:.8rem;margin-top:2px}
+.simpleMenu{background:#fff;border-radius:18px;margin-bottom:15px;padding:0 16px}
+.menuChoice{display:flex;width:100%;gap:13px;justify-content:flex-start;min-height:52px}
+.menuChoice+.menuChoice{border-top:1px solid var(--line)}
+.menuChoice svg{color:var(--violet)}
+.menuChoice svg+svg{margin-left:auto}
+#toast{bottom:calc(30px + env(safe-area-inset-bottom))}

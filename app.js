@@ -78,34 +78,39 @@ function noteStack(data){
 let draft='',mode='memo',limit=30,saving=false;
 const typeMark={task:'check',plan:'date',research:'graph',memo:'pencil',inbox:'flag',topic:'sparkle',edge:'graph',water:'water',sleep:'sleep',health:'life'};
 function topbar(){
- $('head').innerHTML='<div class="logo"><img width="31" height="31" src="icon-180.png" alt="">微光<small class="localBadge" id="cacheState" role="status">'+cacheLabel+'</small></div><div class="tools">'+btn('search','搜索所有记录',ic('find',20)+'搜索','findAll')+btn('settings','设置与备份',ic('tune'))+'</div>';
- const now=({graph:'notes',book:'home'})[tab]||tab;
- $('nav').innerHTML=[['notes','记录'],['home','安排'],['life','生活']].map(([id,label])=>btn('go:'+id,label,ic(id==='home'?'date':id,22)+'<small>'+label+'</small>','navitem '+(now===id?'on':''))).join('');
+ const root=tab==='notes'&&shelf==='all';
+ const brand=root?'<div class="logo"><img width="30" height="30" src="icon-180.png" alt="">微光</div>':btn('go:notes','返回所有记录',ic('back',19)+'返回','homeBack');
+ const dots='<svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+ $('head').innerHTML=brand+'<div class="tools">'+btn('search','搜索所有记录',ic('find',21)+'搜索','findAll')+btn('openMenu','更多',dots,'icon')+'</div>';
+ $('nav').hidden=true;
  document.title='微光 · '+({notes:'记录',home:'安排',book:'学习任务',life:'生活',graph:'科研'}[tab])
+}
+function openMenu(){
+ const options=[['go:home','安排与截止','date'],['go:graph','科研笔记与星图','graph'],['go:life','生活与运动','life'],['shelf:todo','未完成的事','check'],['shelf:pin','置顶笔记','flag'],['newMore','更多记录方式','plus'],['settings','设置与备份','tune']];
+ modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><small id="cacheState" role="status">'+esc(cacheLabel)+'</small>')
+}
+function chooseType(){
+ modal('这条想怎么记？','<div class="simpleMenu">'+[['memo','普通笔记','notes'],['inbox','待办','check'],['research','科研笔记','graph']].map(([k,v,i])=>btn('setMode:'+k,v,ic(i,19)+v+(mode===k?ic('check',17):''),'menuChoice')).join('')+'</div>')
 }
 function tinyRow(x){
  const action=x.type==='plan'||x.type==='task'||x.type==='inbox',title=nameOf(x),stamp=x.updated?new Date(x.updated):null;
  const day=stamp?iso(stamp):x.day;
  const sub=[x.pinned?'置顶':'',rel(day)+(stamp&&day===iso()?' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes()):''),x.direction||'',x.due?rel(x.due)+' '+(x.deadline||'')+' 截止':(x.time||''),...(x.tags||[]).slice(0,2).map(t=>'#'+t)].filter(Boolean).map(esc).join(' · ');
  const plain=(x.note||'').trim(),body=plain.startsWith(title)?plain.slice(title.length).trim():plain;
- const lead=action?btn((x.type==='inbox'?'finishInbox:':'toggle:')+x.id,x.done?'恢复':'完成',x.done?ic('check',16):' ','tick'):('<span aria-hidden="true" class="glyph '+x.type+'">'+ic(typeMark[x.type]||'notes',17)+'</span>');
+ const lead=action?btn((x.type==='inbox'?'finishInbox:':'toggle:')+x.id,x.done?'恢复':'完成',x.done?ic('check',16):' ','tick'):'';
  const text='<b>'+esc(title)+'</b>'+(body?'<span>'+esc(body.slice(0,130))+'</span>':'')+'<small>'+sub+'</small>';
  return '<div class="streamRow '+(x.done?'done':'')+'">'+lead+btn('edit:'+x.id,'打开'+kinds[x.type]+' '+title,text,'streamText')+(x.type==='inbox'?btn('arrange:'+x.id,'排时间','','link'):'')+'</div>'
 }
 function feed(){
- const t=iso(),todo=rows.filter(x=>!x.done&&['task','plan'].includes(x.type)&&(x.day===t||x.due&&x.due<=t)).sort(dueSort);
- let a=rows.filter(x=>x.type!=='health'&&(shelf==='pin'?x.pinned:shelf==='research'?['research','topic','edge'].includes(x.type):shelf==='todo'?['inbox','task','plan'].includes(x.type)&&!x.done:true));
+ const t=iso();
+ const a=rows.filter(x=>x.type!=='health'&&(shelf==='pin'?x.pinned:shelf==='todo'?['inbox','task','plan'].includes(x.type)&&!x.done:true));
  const stamp=x=>x.updated?new Date(x.updated).getTime():new Date((x.day<t?x.day:t)+'T00:00:00').getTime();
  a.sort((x,y)=>stamp(y)-stamp(x));
- if(shelf==='all'&&todo.length)a=a.filter(x=>x.id!==todo[0].id);
- const labels={memo:'随记',research:'科研',inbox:'待办'};
- const modes=Object.entries(labels).map(([k,v])=>btn('setMode:'+k,v,ic(typeMark[k],15)+v,'captureMode '+(k===mode?'active':''))).join('');
- const top='<div class="compose"><div class="dawn"><small>'+fmt(t)+'　星期'+wk[dayOf(t).getDay()]+'</small><h1>随手记</h1></div><form id="fast"><textarea id="thought" aria-label="直接写下想法" rows="2" maxlength="50000" placeholder="想到什么，先写下来…" autocapitalize="sentences">'+esc(draft)+'</textarea><div class="fastTools">'+modes+'<button type="submit" id="commitText" '+(saving?'disabled':'')+'>记下'+ic('check',16)+'</button></div></form></div>';
- const tabs=[['all','全部'],['todo','待办'],['research','科研'],['pin','置顶']].map(([k,v])=>btn('shelf:'+k,v,'','streamFilter '+(shelf===k?'active':''))).join('');
- const extra=shelf==='research'?'<div class="context">'+btn('note:research','写科研笔记',ic('pencil',16)+'写科研笔记','link')+btn('go:graph','笔记与星图',ic('graph',17)+'笔记与星图','link')+'</div>':shelf==='todo'?'<div class="context">'+btn('new:task','设截止日期',ic('date',16)+'设截止日期','link')+btn('inbox','待安排','','link')+'</div>':'';
- const focus=shelf==='all'&&todo.length?'<div class="oneThing"><div class="line"><b>先做这一件</b>'+btn('go:home','查看安排','查看安排 ›','link')+'</div>'+tinyRow(todo[0])+'</div>':'';
- const items=a.length?'<div class="stream">'+a.slice(0,limit).map(tinyRow).join('')+'</div>'+(a.length>limit?btn('more','更早的记录','','link full'):''):'<p class="emptyFeed">'+({pin:'编辑笔记时勾选「置顶」，在这里就能找到。',research:'选「科研」写下想法，来源和方向可以以后补。',todo:'没有未完成的待办。',all:todo.length?'今天没有其他记录。':'第一条记录会出现在这里。'})[shelf]+'</p>';
- return top+focus+'<div id="reportSlot">'+reportCard()+'</div><div class="streamHead">'+tabs+btn('newMore','更多记录方式',ic('plus',19),'moreWays')+'</div>'+extra+items
+ const special=mode==='inbox'?'待办':mode==='research'?'科研笔记':'';
+ const top='<div class="compose"><div class="dawn"><h1>'+fmt(t)+'<small>星期'+wk[dayOf(t).getDay()]+'</small></h1></div><form id="fast"><textarea id="thought" aria-label="直接写下想法" rows="2" maxlength="50000" placeholder="想到什么，写在这里…" autocapitalize="sentences">'+esc(draft)+'</textarea><div class="fastTools">'+btn('chooseType','更改这条记录的类型',ic(special?typeMark[mode]:'plus',20)+special,'typeMore')+'<button type="submit" id="commitText" '+(saving?'disabled':'')+'>记下</button></div></form></div>';
+ const items=a.length?'<div class="stream">'+a.slice(0,limit).map(tinyRow).join('')+'</div>'+(a.length>limit?btn('more','更早的记录','','link full'):''):'<p class="emptyFeed">'+({pin:'还没有置顶笔记。',todo:'没有未完成的待办。',all:'第一条记录会出现在这里。'})[shelf]+'</p>';
+ if(shelf!=='all')return '<h1 class="listTitle">'+(shelf==='pin'?'置顶笔记':'未完成的事')+'</h1>'+items;
+ return top+'<div id="reportSlot">'+reportCard()+'</div>'+(a.length?'<h2 class="recentLabel">最近记录</h2>':'')+items
 }
 function moreWays(){
  const links=[['note:memo','长笔记','notes'],['note:research','科研笔记','graph'],['openGraph','科研星图','sparkle'],['new:task','任务与截止','date'],['capture','待安排','flag'],['quick','一句话安排','chat'],['new:water','饮水','water'],['new:sleep','睡眠','sleep'],['new:plan','生活计划','life']];
@@ -618,7 +623,9 @@ document.addEventListener('click',e=>{
    preview('完成待办',record,next)
   }break;
   case 'newMore':moreWays();break;
-  case 'setMode':mode=arg;document.querySelectorAll('.captureMode').forEach(t=>t.classList.toggle('active',t===b));$('thought').focus();break;
+  case 'openMenu':openMenu();break;
+  case 'chooseType':chooseType();break;
+  case 'setMode':mode=arg;dlg.close();render();$('thought').focus();break;
   case 'more':limit+=30;render();break;
   case 'healthManual':modal('手动导入','<p>仅用于已有的快捷指令结果。若运行时卡顿，可以跳过这一步。</p>'+btn('healthImport','从剪贴板导入','','primary')+btn('healthPaste','手动粘贴','','soft full')+btn('healthGuide','导入说明','','link full'));break;
   case 'reportSettings':pairScreen();break;
@@ -626,7 +633,7 @@ document.addEventListener('click',e=>{
   case 'unpair':unlink();break;
   case 'note':noteEditor({type:arg,direction:arg==='research'&&tab==='graph'?focusDirection:''});break;
   case 'nodeNote':noteEditor({type:'research',direction:activeNode});break;
-  case 'shelf':limit=30;shelf=arg;render();break;
+  case 'shelf':if(dlg.open)dlg.close();tab='notes';limit=30;shelf=arg;window.scrollTo(0,0);render();break;
   case 'direction':focusDirection=arg==='all'?'':relatedDirections()[+arg];render();break;
   case 'research':graphMode=arg==='stars'?'star':'notebook';render();break;
   case 'day':selected=arg;render();break;
