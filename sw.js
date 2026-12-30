@@ -1,7 +1,7 @@
 'use strict';
 const scope=self.registration.scope;
 const prefix='wg:'+scope+':';
-const release='12.3-58fc6c92b2';
+const release='12.4-bff64f84fb';
 const version=prefix+release;
 self.addEventListener('message',event=>{
  if(event.data?.type==='wg-version')event.source?.postMessage({type:'wg-version',release})

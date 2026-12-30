@@ -383,3 +383,10 @@ header{height:68px}
 @media(max-width:388px){.waveBars i:nth-child(n+11){display:none}.dayHead{gap:5px}#todayPanel{padding-inline:12px}.voiceLaunch{gap:10px;padding-inline:13px}}
 @media(max-width:340px){.waveBars i:nth-child(n+8){display:none}}
 @media(max-width:305px){.waveBars{display:none}.voiceLaunch>svg{margin-left:auto}}
+#voice .vOther{display:flex;gap:10px;margin:18px 0 8px;padding-top:17px;border-top:1px solid #e3e1f0}
+#voice .vOther button{flex:1;padding:10px 3px;min-height:44px;border-radius:15px}
+#voice #vManual.link,#voice #vRun,#voice #vApple{margin:0 0 5px}
+#voice #vManual.link,#voice #vRun{min-height:43px;padding:8px}
+#voice #vDictateBar{margin:0 0 10px}
+#voice #vDictateBar button{min-height:42px}
+#voice #vText:read-only{background:#f2f1fb;color:#40386a}

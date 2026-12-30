@@ -234,7 +234,16 @@ function voiceOutline(text,meeting){
  const action=/提醒我|记得|别忘|需要|负责|跟进|接下来|请你|我要|我来|我会|待办|务必|明天|后天|今晚|明早|明晚|下周|周[一二三四五六日天]|[点时]前|截止|提交|交作业|安排|准备|整理|发给|完成|联系|复习|开会|买|预约|修改|检查|撰写|调研|发送|打印|还书|取快递|写|补充|更新|跑实验|^去/;
  const excluded=/不用|无需|不必|不要|不需要|取消|已经|做完了|完成了|提交了|交了|[?？吗呢]$/;
  // Keep the source text intact. Boundaries here affect suggestions only.
- const clauses=text.split(/[。；;！!，,\n]+|然后再?|还有一件事|另外还要|另外|接着再?|再就是|以及还要|第[一二三四五六七八九十]件事/);
+ // Keep a date or time prefix with its action across dictation pauses.
+ const when=/^(?:提醒我)?(?:(?:今天|明天|后天|今晚|明晚|明早|下周[一二三四五六日天]?|周[一二三四五六日天]|星期[一二三四五六日天]|[0-9]{1,2}月[0-9]{1,2}[日号])?(?:早上|中午|上午|下午|晚上|凌晨)?(?:[零一二三四五六七八九十两\d]+(?:点(?:半|[零一二三四五六七八九十两\d]+分?)?|[:：]\d\d))?(?:之?前|之?后)?)$/;
+ const raw=text.split(/[。；;！!，,\n]+|然后再?|还有一件事|另外还要|另外|接着再?|再就是|以及还要|第[一二三四五六七八九十]件事/);
+ const clauses=[];
+ for(const piece of raw){
+  const chunk=piece.trim();if(!chunk)continue;
+  const prev=clauses[clauses.length-1];
+  if(prev&&when.test(prev)&&!decision.test(chunk))clauses[clauses.length-1]+=chunk;
+  else clauses.push(chunk)
+ }
  const parts=new Set();
  for(let clause of clauses){
   clause=clause.trim().replace(/^(?:提醒我|帮我记一下|待办[：:]?)\s*/,'');
@@ -242,18 +251,81 @@ function voiceOutline(text,meeting){
   let start=0;
   for(const match of clause.matchAll(/(?:今天|明天|后天|今晚|明晚|早上|下午|晚上|下周[一二三四五六日天])(?:还要|要|记得|别忘|需要|我来|我会)|(?:小.|老.|[王张陈李刘赵林周吴许黄郭孙徐郑杨马]同学|我|你|他|她)(?:来|负责|需要|跟进)|记得|别忘了|还要|还得/g)){
    const prev=clause.slice(start,match.index);
-   if(prev.length<3||/^(?:(?:今天|明天|后天|今晚|明晚|周.|下周.)?(?:早上|下午|上午|晚上|中午)?(?:[零一二三四五六七八九十两\d]+点半?)?)$/.test(prev))continue;
+   if(prev.length<3||when.test(prev))continue;
    parts.add(prev);start=match.index
   }
   parts.add(clause.slice(start))
  }
  const decisions=[...parts].filter(s=>decision.test(s)&&!excluded.test(s)&&!/(?:没|未|不)(?:有)?决定/.test(s));
- const tasks=[...parts].filter(s=>s.length>1&&s.length<=600&&!excluded.test(s)&&action.test(s)&&(!decision.test(s)||/负责|跟进|需要/.test(s)));
+ const tasks=[...parts].filter(s=>s.length>1&&s.length<=600&&!when.test(s)&&!excluded.test(s)&&action.test(s)&&(!decision.test(s)||/负责|跟进|需要/.test(s)));
  if(!meeting&&!tasks.length&&parts.size===1){
   const [only]=parts;
   if(!excluded.test(only)&&only.length<=600)tasks.push(only)
  }
  return {decisions,tasks}
+}
+
+// Only expose the microphone API in Apple's Safari / home-screen environment.
+// Other engines may send the clip to an unrelated speech service.
+function appleSpeechEngine(){
+ const mobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||
+  (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const safari=navigator.vendor==='Apple Computer, Inc.'&&
+  (navigator.standalone===true||/Version\/[^ ]+.*Safari\//.test(navigator.userAgent))&&
+  !/(CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|GSA)\//.test(navigator.userAgent);
+ return mobile&&safari&&(window.SpeechRecognition||window.webkitSpeechRecognition)
+}
+function listenApple(Engine,handlers){
+ let session,timer,finished=false,stopping=false,latest='';
+ function cleanup(){
+  finished=true;clearTimeout(timer);
+  document.removeEventListener('visibilitychange',background);
+  if(session)session.onresult=session.onstart=session.onend=session.onerror=null
+ }
+ function abort(){cleanup();try{session?.abort()}catch{}}
+ function finish(reason,terminate=false){
+  if(finished)return;
+  if(terminate)abort();else cleanup();
+  handlers.end(latest,reason)
+ }
+ function stop(){
+  if(finished||stopping)return;
+  stopping=true;clearTimeout(timer);
+  timer=setTimeout(()=>finish('系统未返回最终结果，请核对文字。',true),4000);
+  try{session.stop()}catch{finish('听写已停止。',true)}
+ }
+ function background(){if(document.hidden)finish('切换应用后听写已停止。',true)}
+ function start(){
+  try{
+   session=new Engine();
+   session.lang='zh-CN';session.continuous=true;session.interimResults=true;
+   session.onstart=()=>{
+    clearTimeout(timer);
+    if(!stopping)handlers.ready()
+   };
+   session.onresult=e=>{
+    // The API sends the complete current result list including interim revisions.
+    // Rebuild it so a revised hypothesis does not become a second task.
+    let value='';
+    for(let i=0;i<e.results.length;i++){
+     const chunk=e.results[i][0].transcript.trim();
+     if(!chunk)continue;
+     if(value&&!/[。！？；，,.!?;]$/.test(value))value+='\n';
+     value+=chunk
+    }
+    if(value){latest=value;handlers.change(value)}
+   };
+   session.onerror=e=>{
+    const notes={'not-allowed':'请检查 Safari 的麦克风和语音识别权限。','service-not-allowed':'系统语音识别不可用，请检查 Siri 设置。','audio-capture':'麦克风不可用。','no-speech':'没有听清，请再试一次。','network':'系统听写暂时无法连接。','language-not-supported':'系统不支持当前听写语言。'};
+    finish(notes[e.error]||'系统听写已中断。',true)
+   };
+   session.onend=()=>finish('');
+   document.addEventListener('visibilitychange',background);
+   timer=setTimeout(()=>finish('系统听写未启动，请检查 Siri 与麦克风权限。',true),20000);
+   session.start()
+  }catch{finish('当前环境无法启动系统听写。',true)}
+ }
+ return {start,stop,abort}
 }
 
 function openVoice(){
@@ -262,10 +334,16 @@ function openVoice(){
   <div class="vModes" role="group" aria-label="记录方式"><button id="quickVoice" aria-pressed="true">语音待办</button><button id="meetingVoice" aria-pressed="false">会议纪要</button></div>
   <p id="vIntro"></p>
   <div id="vCapture">
-   <button id="vStart" class="primary">${ic('mic',20)}开始录音</button>
-   <button id="vImport" class="link full">导入已有录音</button>
+   <button id="vApple" class="primary" hidden>${ic('mic',20)}开始系统听写</button>
+   <button id="vManual" class="primary">键盘听写或粘贴文字</button>
+   <small id="vPrivacy"></small>
+   <div class="vOther"><button id="vStart" class="soft">${ic('mic',17)}开始录音</button>
+   <button id="vImport" class="soft">导入已有录音</button></div>
    <input id="vFile" type="file" accept="audio/*,.m4a,.wav,.mp3" hidden>
-   <small>录音最长 60 分钟，请保持前台。可重新导入微光原音，其他音频限 30 分钟、64 MB。会议录音前请征得参会人同意。</small>
+   <small>需要保留原音时选录音。最长 60 分钟，请保持前台。其他音频导入限 30 分钟、64 MB。</small>
+  </div>
+  <div id="vListening" hidden>
+   <button class="primary red" id="vFinish">结束听写</button>
   </div>
   <div id="vLive" hidden>
    <div class="vTime" role="timer">00:00</div>
@@ -275,13 +353,18 @@ function openVoice(){
   <div id="vClip" hidden>
    <audio id="vAudio" controls preload="metadata"></audio>
    <div class="vBar"><a id="vDownload" download>下载原音</a><button id="vReset" class="link">重新选择</button></div>
-   <button class="primary" id="vRun">一键转文字</button>
-   <small>普通话 · 仅在本机转写，首次需联网加载约 48 MB。保存文字或关闭后，原音不留在微光。</small>
+   <button id="vPaste" class="soft full">粘贴系统转写</button>
+   <button class="link full" id="vRun">用离线模型转文字</button>
+   <small>系统听写只接收实时语音。离线模型首次加载约 48 MB，支持普通话。保存文字或关闭前请下载需要的原音。</small>
   </div>
   <div role="status" id="vStatus"></div>
   <div id="vReview" hidden>
    <label id="vSubject" hidden>会议标题<input id="vTitle" maxlength="120"></label>
    <label>转写原文<textarea id="vText" rows="4" placeholder="可修改文字，每行一件事"></textarea></label>
+   <div class="vBar" id="vDictateBar" hidden>
+    <button id="vBack" class="link">返回选择</button>
+    <button id="vContinue" class="link" hidden>${ic('mic',17)}继续听写</button>
+   </div>
    <div id="vExtract">
     <label id="vDecisionBox" hidden>会议决定<textarea rows="2" id="vDecisions" placeholder="未识别到明确决定，可补充"></textarea></label>
     <div class="vBar"><strong id="vHeading">待办建议</strong><button id="vAgain" class="link">按原文重新提取</button></div>
@@ -296,13 +379,15 @@ function openVoice(){
  </div>`);
  const root=$('voice'),audio=$('vAudio'),text=$('vText'),list=$('vList'),status=$('vStatus'),error=$('err'),run=$('vRun');
  let meeting=false,chosen=false,mic,clip,raw,url,job,closed=false,edited=false,lock;
+ const apple=appleSpeechEngine();
+ let listening=null;
  const active=()=>!closed&&root.isConnected&&dlg.open;
  const tell=s=>{if(active())status.textContent=s};
  const releaseLock=()=>{lock?.release().catch(()=>{});lock=null};
  async function stayAwake(){
   try{
    const wake=await navigator.wakeLock.request('screen');
-   if(!active()||(!job&&!mic))wake.release();else lock=wake
+   if(!active()||(!job&&!mic&&!listening))wake.release();else lock=wake
   }catch{}
  }
  function clearClip(){
@@ -310,9 +395,9 @@ function openVoice(){
   if(url)URL.revokeObjectURL(url);
   clip=url=null
  }
- editingDiscard=()=>!(mic||clip||text.value)||window.confirm('关闭后未保存的录音和文字会丢失，确定关闭吗？');
+ editingDiscard=()=>!(mic||clip||listening||text.value||edited)||window.confirm('关闭后未保存的录音和文字会丢失，确定关闭吗？');
  dlg.addEventListener('close',()=>{
-  closed=true;mic?.release();job?.abort();clearClip();releaseLock()
+  closed=true;listening?.abort();mic?.release();job?.abort();clearClip();releaseLock()
  },{once:true});
  $('vTitle').value=iso()+' 会议纪要';
  function switchMode(on,manual=true){
@@ -322,16 +407,69 @@ function openVoice(){
   meeting=on;$('vToday').checked=false;
   $('quickVoice').setAttribute('aria-pressed',String(!on));
   $('meetingVoice').setAttribute('aria-pressed',String(on));
-  $('vIntro').textContent=on?'保留原文，提取会议决定和行动项。':'说一件或多件事，停顿或用「然后」分开。';
+  $('vIntro').textContent=on?'长会议建议用「语音备忘录」录音，拷贝听写文本后在这里粘贴。请先征得参会人同意。':'说一件或多件事，用「然后」分开。';
+  $('vManual').textContent=on?'粘贴会议转写或用键盘听写':'键盘听写或粘贴文字';
+  $('vPrivacy').textContent=(apple?'系统听写可能由 Apple 处理，微光只接收文字。':'点输入框后可用键盘麦克风听写。')+'无需下载微光模型。';
   $('vSubject').hidden=$('vDecisionBox').hidden=!on;
   $('vMemo').hidden=on;
   $('vHeading').textContent=on?'行动项':'待办建议';
   $('vHelp').textContent=on?'所有行动项都写入纪要。只勾选需要加入个人待办的项。':'勾选需要保存的待办，日期保留在文字中。';
-  if(!job&&text.value)extract()
+  if(!job&&!listening&&text.value)extract()
  }
  $('quickVoice').onclick=()=>switchMode(false);
  $('meetingVoice').onclick=()=>switchMode(true);
+ $('vApple').hidden=$('vContinue').hidden=!apple;
+ if(apple)$('vManual').className='link full';
  switchMode(false,false);
+ function reviewText(){
+  $('vCapture').hidden=$('vListening').hidden=true;
+  $('vReview').hidden=$('vExtract').hidden=false;
+  $('vDictateBar').hidden=!!clip;
+  text.readOnly=false;
+  if(!edited)extract()
+ }
+ function keyboard(){
+  if(job||listening||mic)return;
+  error.textContent='';audio.pause();reviewText();
+  tell('点键盘麦克风听写，或长按文本框粘贴。');
+  text.focus()
+ }
+ $('vManual').onclick=$('vPaste').onclick=keyboard;
+ $('vBack').onclick=()=>{
+  if((text.value||edited)&&!window.confirm('返回会丢弃未保存的文字和事项，继续吗？'))return;
+  text.value='';edited=false;extract();tell('');error.textContent='';
+  $('vReview').hidden=true;$('vCapture').hidden=false
+ };
+ function dictate(){
+  if(!apple||listening||job||mic||clip)return;
+  if(edited&&!window.confirm('继续听写会根据完整原文重新提取，替换手动修改的事项。继续吗？'))return;
+  const before=text.value.trimEnd();
+  const append=value=>before&&value?before+'\n'+value:before||value;
+  $('vCapture').hidden=$('vExtract').hidden=$('vDictateBar').hidden=true;
+  $('vListening').hidden=$('vReview').hidden=false;
+  text.readOnly=true;$('vFinish').disabled=false;
+  tell('正在启动系统听写…');error.textContent='';
+  listening=listenApple(apple,{
+   ready(){if(active()){tell('正在听写 · 请说普通话');stayAwake()}},
+   change(value){if(active()){text.value=append(value);text.scrollTop=text.scrollHeight}},
+   end(value,note){
+    listening=null;releaseLock();if(!active())return;
+    text.value=append(value);
+    if(value){
+     edited=false;
+     if(!chosen&&isMeetingSpeech(text.value))switchMode(true,false)
+    }
+    reviewText();
+    tell((note||'')+(value?'请核对文字和事项。':'可点键盘麦克风听写，或粘贴已有文字。'))
+   }
+  });
+  listening.start()
+ }
+ $('vApple').onclick=$('vContinue').onclick=dictate;
+ $('vFinish').onclick=()=>{
+  $('vFinish').disabled=true;tell('正在整理听写…');listening?.stop()
+ };
+ function isMeetingSpeech(s){return /会议纪要|今天开会|本次会议|今天的会议|会议决定|散会|这次组会/.test(s)}
  function ready(blob,isRaw,reason=''){
   if(!active())return;
   releaseLock();mic=null;raw=isRaw;clip=blob;
@@ -348,7 +486,7 @@ function openVoice(){
    // Reopen full-length WAVs exported here, without decoding the whole file.
    const head=new Uint8Array(await file.slice(0,44).arrayBuffer());
    const match=new Uint8Array(await waveClip([],(file.size-44)/2).slice(0,44).arrayBuffer());
-   if(!active()||mic||clip)return;
+   if(!active()||mic||clip||listening||!$('vReview').hidden)return;
    if(head.every((byte,i)=>byte===match[i]))return ready(file,true)
   }
   if(!file.size||file.size>64000000){error.textContent='请选择 64 MB 以内的有效音频。';return}
@@ -371,7 +509,7 @@ function openVoice(){
   if(!window.confirm('放弃这段录音和转写，重新选择吗？'))return;
   clearClip();$('vToday').checked=false;text.value='';list.innerHTML='';edited=false;
   $('vClip').hidden=$('vReview').hidden=true;$('vCapture').hidden=false;
-  error.textContent='';tell('');run.textContent='一键转文字'
+  error.textContent='';tell('');run.textContent='用离线模型转文字'
  };
  const entries=()=>Array.from(list.children,row=>({title:row.querySelector('textarea').value.trim(),checked:row.querySelector('input').checked}));
  function recount(){
@@ -401,7 +539,13 @@ function openVoice(){
   for(const title of tasks)addEntry(title,!meeting);
   edited=false;recount()
  }
- text.oninput=()=>{if(!edited)extract();else tell('已保留手动修改。如需覆盖，请点「按原文重新提取」。')};
+ text.oninput=e=>{
+  if(e.isComposing||listening||job)return;
+  if(!chosen&&!meeting&&!edited&&isMeetingSpeech(text.value))switchMode(true,false);
+  else if(!edited)extract();
+  else tell('已保留手动修改。如需覆盖，请点「按原文重新提取」。')
+ };
+ text.oncompositionend=()=>text.oninput({});
  $('vAgain').onclick=()=>{
   if(!edited||window.confirm('用原文重新提取，覆盖手动修改的决定和事项吗？')){extract();tell('已重新提取')}
  };
@@ -411,7 +555,7 @@ function openVoice(){
   if(!raw&&audio.duration>1800){error.textContent='请导入 30 分钟内的音频。';return}
   if(text.value&&!window.confirm('重新转写会覆盖当前文字和提取结果，继续吗？'))return;
   audio.pause();job=new AbortController();stayAwake();
-  error.textContent='';run.textContent='取消转写';$('vReset').disabled=true;
+  $('vPaste').disabled=true;error.textContent='';run.textContent='取消转写';$('vReset').disabled=true;
   text.readOnly=true;$('vExtract').hidden=true;tell('读取音频…');
   const signal=job.signal,previous=text.value;let changed=false;
   try{
@@ -421,20 +565,20 @@ function openVoice(){
    if(!active()||signal.aborted)return;
    if(!result)throw Error('没有识别到清晰的普通话，可重试或手动填写。');
    text.value=result;
-   if(!chosen&&/会议纪要|今天开会|本次会议|今天的会议|会议决定|散会|这次组会/.test(result))switchMode(true,false);
+   if(!chosen&&isMeetingSpeech(result))switchMode(true,false);
    tell('转写完成，请核对人名、时间和事项。')
   }catch(e){if(active()&&!signal.aborted)error.textContent=e.message}
   finally{
    releaseLock();job=null;
    if(active()){
     if(signal.aborted)tell('已取消，保留已有文字。');
-    run.textContent='重新转写';$('vReset').disabled=false;text.readOnly=false;
+    $('vPaste').disabled=false;run.textContent='重新离线转写';$('vReset').disabled=false;text.readOnly=false;
     $('vReview').hidden=$('vExtract').hidden=false;if(changed||!previous)extract()
    }
   }
  };
  async function save(memoOnly){
-  if(job||dlg.dataset.busy)return;
+  if(job||listening||dlg.dataset.busy)return;
   const original=text.value.trim(),items=entries().filter(x=>x.title),now=new Date().toISOString();
   const batch=[],known=new Set(rows.filter(x=>['inbox','task','plan'].includes(x.type)&&!x.done).map(x=>x.title));
   const make=x=>({id:newId(),...validate({...x,updated:now,day:iso()})});
@@ -467,7 +611,7 @@ function openVoice(){
 
 function openMenu(){
  const options=[['go:home','安排与截止','date'],['go:graph','科研笔记与星图','graph'],['go:life','生活与运动','life'],['shelf:todo','未完成的事','check'],['shelf:pin','置顶笔记','flag'],['newMore','更多记录方式','plus'],['settings','设置与备份','tune']];
- modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.3 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
+ modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.4 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
 }
 function chooseType(){
  modal('这条想怎么记？','<div class="simpleMenu">'+[['memo','普通笔记','notes'],['inbox','待办','check'],['research','科研笔记','graph']].map(([k,v,i])=>btn('setMode:'+k,v,ic(i,19)+v+(mode===k?ic('check',17):''),'menuChoice')).join('')+'</div>')
@@ -779,7 +923,7 @@ function quick(text='',reply=''){
  };
  if(!reply)field.focus()
 }
-const release='12.3-58fc6c92b2';
+const release='12.4-bff64f84fb';
 let registration,checking,available=false,refreshing=false,cacheLabel='本机保存';
 function setCacheLabel(value){
  cacheLabel=value;
