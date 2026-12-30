@@ -288,6 +288,7 @@ function openVoice(){
     <small id="vHelp"></small>
     <div id="vList"></div>
     <button id="vAdd" class="link">＋ 补充一项</button>
+    <label id="vSchedule"><input type="checkbox" id="vToday">把勾选的事项加入今日待办</label>
     <button class="primary" id="vSave"></button>
     <button class="link full" id="vMemo">只存为笔记</button>
    </div>
@@ -318,7 +319,7 @@ function openVoice(){
   if(manual&&edited&&meeting!==on&&!window.confirm('切换会按原文重新提取，覆盖手动修改的决定和行动项。继续吗？'))return;
   if(manual)chosen=true;
   if(manual&&meeting===on)return;
-  meeting=on;
+  meeting=on;$('vToday').checked=false;
   $('quickVoice').setAttribute('aria-pressed',String(!on));
   $('meetingVoice').setAttribute('aria-pressed',String(on));
   $('vIntro').textContent=on?'保留原文，提取会议决定和行动项。':'说一件或多件事，停顿或用「然后」分开。';
@@ -368,7 +369,7 @@ function openVoice(){
  $('vStop').onclick=()=>mic?.stop();
  $('vReset').onclick=()=>{
   if(!window.confirm('放弃这段录音和转写，重新选择吗？'))return;
-  clearClip();text.value='';list.innerHTML='';edited=false;
+  clearClip();$('vToday').checked=false;text.value='';list.innerHTML='';edited=false;
   $('vClip').hidden=$('vReview').hidden=true;$('vCapture').hidden=false;
   error.textContent='';tell('');run.textContent='一键转文字'
  };
@@ -376,6 +377,8 @@ function openVoice(){
  function recount(){
   const n=entries().filter(x=>x.title&&x.checked).length;
   $('vSave').textContent=meeting?'确认保存纪要'+(n?'和 '+n+' 条待办':''):'确认添加 '+n+' 条待办';
+  $('vSchedule').hidden=!n;
+  if(!n)$('vToday').checked=false;
   $('vSave').disabled=!meeting&&!n
  }
  function addEntry(title,checked){
@@ -445,7 +448,8 @@ function openVoice(){
    }
    if(!memoOnly)for(const item of items.filter(x=>x.checked)){
     if(known.has(item.title)){duplicates++;continue}
-    known.add(item.title);batch.push(make({type:'inbox',title:item.title}))
+    known.add(item.title);
+    batch.push(make($('vToday').checked?{type:'plan',title:item.title.slice(0,160),note:item.title.slice(160)}:{type:'inbox',title:item.title}))
    }
    if(!batch.length)throw Error(duplicates?'相同待办已存在。':'请勾选要加入的待办。');
    dlg.dataset.busy='1';sheet.inert=true;
@@ -463,7 +467,7 @@ function openVoice(){
 
 function openMenu(){
  const options=[['go:home','安排与截止','date'],['go:graph','科研笔记与星图','graph'],['go:life','生活与运动','life'],['shelf:todo','未完成的事','check'],['shelf:pin','置顶笔记','flag'],['newMore','更多记录方式','plus'],['settings','设置与备份','tune']];
- modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.1 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
+ modal('更多','<div class="simpleMenu">'+options.map(([k,v,i])=>btn(k,v,ic(i,19)+v,'menuChoice')).join('')+'</div><div class="versionLine"><small>v12.2 · <span id="cacheState" role="status">'+esc(cacheLabel)+'</span></small><button id="checkUpdate" data-a="update" class="link">检查更新</button></div>')
 }
 function chooseType(){
  modal('这条想怎么记？','<div class="simpleMenu">'+[['memo','普通笔记','notes'],['inbox','待办','check'],['research','科研笔记','graph']].map(([k,v,i])=>btn('setMode:'+k,v,ic(i,19)+v+(mode===k?ic('check',17):''),'menuChoice')).join('')+'</div>')
@@ -477,16 +481,52 @@ function tinyRow(x){
  const text='<b>'+esc(title)+'</b>'+(body?'<span>'+esc(body.slice(0,130))+'</span>':'')+'<small>'+sub+'</small>';
  return '<div class="streamRow '+(x.done?'done':'')+'">'+lead+btn('edit:'+x.id,'打开'+kinds[x.type]+' '+title,text,'streamText')+(x.type==='inbox'?btn('arrange:'+x.id,'排时间','','link'):'')+'</div>'
 }
+function voiceButton(){
+ const wave=[5,11,19,9,15,28,17,10,21,32,18,8,15,23,12,6];
+ return btn('voice','录音转文字，语音待办或会议纪要',
+  '<span class="micBadge">'+ic('mic',23)+'</span><span><b>录音转文字</b><small>语音待办 · 会议纪要</small></span>'+
+  '<span class="waveBars" aria-hidden="true">'+wave.map(h=>'<i style="height:'+h+'px"></i>').join('')+'</span>'+ic('back',19),'voiceLaunch')
+}
+function todayPanel(t,open){
+ const pending=inboxItems().length;
+ const buttons=(pending?btn('inbox','查看待安排','待安排 '+pending,'link pendingCount'):'')+
+  btn('addToday','添加今日待办',ic('plus',17)+'添加','link');
+ const detail=open.map(x=>{
+  const due=x.due===t;
+  const when=(x.day===t&&x.time?esc(x.time):'')+(due?'<span class="dayDue">'+esc(x.deadline||'今天')+' 截止</span>':'');
+  return '<div class="todayRow">'+btn('toggle:'+x.id,'完成 '+x.title,'<span></span>','todayTick')+
+   btn('edit:'+x.id,'编辑 '+x.title,'<span>'+esc(x.title)+'</span>'+(when?'<small>'+when+'</small>':''),'todayEdit')+'</div>'
+ }).join('');
+ return '<section id="todayPanel" aria-label="今日待办"><div class="dayHead"><h2>今日待办</h2><span class="dayCount">'+open.length+'</span>'+buttons+'</div>'+
+  (detail||'<p class="todayFree">'+ic('check',17)+(todayItems(rows,t).length?'今天的待办都完成了':'今天暂无待办')+'</p>')+'</section>'
+}
+function addToday(value={}){
+ modal('添加今日待办','<form id="todayForm">'+input('title','要做什么',value.title,'text','required maxlength="160" placeholder="例如，修改实验报告"')+
+  input('time','今天几点（选填）',value.time,'time')+submit('核对待办')+'</form>');
+ const form=$('todayForm');
+ form.onsubmit=e=>{
+  e.preventDefault();
+  try{
+   const next={id:newId(),...validate({type:'plan',day:iso(),title:form.elements.title.value,time:form.elements.time.value})};
+   preview('添加今日待办',null,next,()=>addToday(next))
+  }catch(e){$('err').textContent=e.message}
+ };
+ editingDiscard=()=>!form.elements.title.value.trim()||window.confirm('放弃未保存的待办吗？');
+ form.elements.title.focus()
+}
 function feed(){
  const t=iso();
- const a=rows.filter(x=>x.type!=='health'&&(shelf==='pin'?x.pinned:shelf==='todo'?['inbox','task','plan'].includes(x.type)&&!x.done:true));
+ const timed=x=>[x.day===t&&x.time||'99',x.due===t&&x.deadline||'99'].sort()[0];
+ const open=shelf==='all'?todayItems(rows,t).filter(x=>!x.done).sort((a,b)=>timed(a).localeCompare(timed(b))):[];
+ const shown=new Set(open);
+ const a=rows.filter(x=>!shown.has(x)&&x.type!=='health'&&(shelf==='pin'?x.pinned:shelf==='todo'?['inbox','task','plan'].includes(x.type)&&!x.done:true));
  const stamp=x=>x.updated?new Date(x.updated).getTime():new Date((x.day<t?x.day:t)+'T00:00:00').getTime();
  a.sort((x,y)=>stamp(y)-stamp(x));
  const special=mode==='inbox'?'待办':mode==='research'?'科研笔记':'';
- const top='<div class="compose"><div class="dawn"><h1>'+fmt(t)+'<small>星期'+wk[dayOf(t).getDay()]+'</small></h1></div><form id="fast"><textarea id="thought" aria-label="直接写下想法" rows="2" maxlength="50000" placeholder="想到什么，写在这里…" autocapitalize="sentences">'+esc(draft)+'</textarea><div class="fastTools">'+btn('chooseType','更改这条记录的类型',ic(special?typeMark[mode]:'plus',20)+special,'typeMore')+btn('voice','录音与转文字',ic('mic',18)+'录音','voiceLaunch')+'<button type="submit" id="commitText" '+(saving?'disabled':'')+'>记下</button></div></form></div>';
+ const top='<div class="compose"><div class="dawn"><h1>'+fmt(t)+'<small>星期'+wk[dayOf(t).getDay()]+'</small></h1></div><form id="fast"><textarea id="thought" aria-label="直接写下想法" rows="2" maxlength="50000" placeholder="想到什么，写在这里…" autocapitalize="sentences">'+esc(draft)+'</textarea><div class="fastTools">'+btn('chooseType','更改这条记录的类型',ic(special?typeMark[mode]:'plus',20)+special,'typeMore')+'<button type="submit" id="commitText" '+(saving?'disabled':'')+'>记下</button></div></form></div>';
  const items=a.length?'<div class="stream">'+a.slice(0,limit).map(tinyRow).join('')+'</div>'+(a.length>limit?btn('more','更早的记录','','link full'):''):'<p class="emptyFeed">'+({pin:'还没有置顶笔记。',todo:'没有未完成的待办。',all:'第一条记录会出现在这里。'})[shelf]+'</p>';
  if(shelf!=='all')return '<h1 class="listTitle">'+(shelf==='pin'?'置顶笔记':'未完成的事')+'</h1>'+items;
- return top+'<div id="reportSlot">'+reportCard()+'</div>'+(a.length?'<h2 class="recentLabel">最近记录</h2>':'')+items
+ return top+voiceButton()+todayPanel(t,open)+'<div id="reportSlot">'+reportCard()+'</div>'+(a.length?'<h2 class="recentLabel">最近记录</h2>'+items:'')
 }
 function moreWays(){
  const links=[['note:memo','长笔记','notes'],['note:research','科研笔记','graph'],['openGraph','科研星图','sparkle'],['new:task','任务与截止','date'],['capture','待安排','flag'],['quick','一句话安排','chat'],['new:water','饮水','water'],['new:sleep','睡眠','sleep'],['new:plan','生活计划','life']];
@@ -739,7 +779,7 @@ function quick(text='',reply=''){
  };
  if(!reply)field.focus()
 }
-const release='12.1-515bf469ac';
+const release='12.2-e4e5f2c2fe';
 let registration,checking,available=false,refreshing=false,cacheLabel='本机保存';
 function setCacheLabel(value){
  cacheLabel=value;
@@ -1058,6 +1098,7 @@ document.addEventListener('click',e=>{
   }break;
   case 'newMore':moreWays();break;
   case 'voice':openVoice();break;
+  case 'addToday':addToday();break;
   case 'update':checkUpdate();break;
   case 'openMenu':openMenu();break;
   case 'chooseType':chooseType();break;

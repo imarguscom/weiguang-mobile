@@ -331,7 +331,6 @@ header{height:68px}
 .menuChoice svg+svg{margin-left:auto}
 #toast{bottom:calc(30px + env(safe-area-inset-bottom))}
 
-.voiceLaunch{gap:6px;padding:0 12px;height:42px;border-radius:22px;background:#f6f5fc;color:#5746b4;font-weight:560;font-size:.91rem;margin-left:4px}
 #voice [hidden]{display:none!important}
 #voice{line-height:1.55}
 #voice small{display:block;line-height:1.6;color:#706b89;font-size:.83rem}
@@ -355,4 +354,32 @@ header{height:68px}
 #voice .vItem textarea{flex:1;min-width:0;padding:10px}
 .vItem button{width:31px;height:43px;color:#77718e}
 .versionLine{padding:0 4px}
-@media(max-width:365px){.voiceLaunch{padding:0 8px}.typeMore:not(:has(svg:only-child)){padding:0 6px}#commitText{min-width:64px}}
+@media(max-width:365px){.typeMore:not(:has(svg:only-child)){padding:0 6px}#commitText{min-width:64px}}
+.voiceLaunch{width:100%;min-height:76px;border-radius:21px;gap:13px;padding:12px 16px;text-align:left;justify-content:flex-start;margin-top:13px;color:#fff;background:linear-gradient(108deg,#5742c6,#745ae1);box-shadow:0 5px 12px #5143b31c}
+.micBadge{width:44px;height:44px;display:grid;place-items:center;background:#fff;color:#5c46d0;border-radius:50%;flex:none}
+.voiceLaunch b,.voiceLaunch small{display:block;white-space:nowrap}
+.voiceLaunch b{font-size:1.08rem;letter-spacing:.02em}
+.voiceLaunch small{color:#f4efff;margin-top:2px;font-size:.82rem}
+.voiceLaunch>svg{transform:rotate(180deg)}
+.waveBars{margin-left:auto;display:flex;align-items:center;gap:2px}
+.waveBars i{width:3px;border-radius:3px;background:#ffffff92}
+#todayPanel{margin-top:16px;border-radius:21px;background:#fff;border:1px solid var(--line);padding:4px 16px 7px}
+.dayHead,.todayRow,.todayFree,#voice #vSchedule{display:flex;align-items:center}
+.dayHead{gap:8px;min-height:51px}
+.dayHead h2{font-size:1.08rem}
+.dayCount{margin-right:auto;font-weight:650;color:#5f49c9;font-size:.85rem;min-width:24px;text-align:center;line-height:24px;background:var(--lav);border-radius:15px;padding:0 6px}
+.dayHead .link{height:44px;gap:2px}
+.dayHead .pendingCount{font-size:.81rem;color:var(--mute);margin-right:5px}
+.todayRow,.todayFree{border-top:1px solid var(--line)}
+.todayFree{justify-content:center;gap:6px;font-size:.9rem;color:var(--mute);min-height:57px}
+.todayTick{width:44px;align-self:stretch;margin-left:-10px;flex:none;min-height:48px}
+.todayTick span{width:22px;height:22px;border:1.8px solid #a9a4c4;border-radius:50%}
+.todayEdit{justify-content:space-between;text-align:left;flex:1;min-width:0;line-height:1.45;padding:14px 0;gap:12px}
+.todayEdit span{overflow-wrap:anywhere}
+.todayEdit small{flex:none;text-align:right;max-width:42%;font-variant-numeric:tabular-nums}
+.todayEdit .dayDue{display:block;color:#ac5122;white-space:nowrap}
+#voice #vSchedule{gap:9px;color:var(--ink)}
+#voice #vToday{flex:none;appearance:auto;width:21px;height:21px;min-height:21px;accent-color:var(--violet);padding:0;margin:0}
+@media(max-width:388px){.waveBars i:nth-child(n+11){display:none}.dayHead{gap:5px}#todayPanel{padding-inline:12px}.voiceLaunch{gap:10px;padding-inline:13px}}
+@media(max-width:340px){.waveBars i:nth-child(n+8){display:none}}
+@media(max-width:305px){.waveBars{display:none}.voiceLaunch>svg{margin-left:auto}}
