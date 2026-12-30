@@ -253,3 +253,58 @@ button{cursor:pointer}body{user-select:text;-webkit-user-select:text}button,head
 .wgBar.picked small,.wgBar.picked b{font-weight:700;color:var(--violet)}
 .wgFoot{margin-top:7px;border-top:1px solid var(--line);padding-top:4px}
 .wgFoot button{min-height:40px;font-size:.83rem}
+
+#frame{max-width:660px}
+header{height:65px}
+.findAll{height:41px;font-size:.92rem;padding:0 10px;gap:6px;color:#514c70}
+nav{width:min(420px,calc(100% - 30px));border:1px solid #eae9f3;border-radius:28px;bottom:calc(10px + env(safe-area-inset-bottom));padding:5px;background:#fffffff7;box-shadow:0 4px 22px #35236314}
+.navitem{flex-direction:row;height:44px;gap:7px;border-radius:24px}
+.navitem small{font-size:.94rem}
+.navitem.on{background:#efebff;color:#5141bc}
+.compose{border:1px solid #e3e2ee;border-radius:23px;background:#fff;box-shadow:0 6px 20px #4f347408;overflow:hidden}
+.dawn{background:linear-gradient(90deg,#eeeaffeb,transparent 80%),url(landscape.svg) center 51%/cover;padding:14px 18px 16px;color:#312956}
+.dawn small{color:#504774;font-weight:550}
+.dawn h1{font-size:1.58rem;letter-spacing:.02em;margin-top:1px}
+#fast{padding:0 12px 10px}
+#thought{padding:14px 4px 8px;display:block;border:0;outline:none;resize:none;font-size:1.05rem;line-height:1.5;background:transparent;margin:0;box-shadow:none;border-radius:0;min-height:74px}
+#thought::placeholder{color:#85829b}
+.compose:focus-within{border-color:#aa9cec;box-shadow:0 0 0 3px #ece8ff}
+.fastTools,.streamHead,.streamRow,.context{display:flex;align-items:center;gap:4px}
+.captureMode,.streamFilter{border-radius:16px;color:#696780;font-size:.86rem;height:39px;gap:4px;padding:0 8px}
+.captureMode.active{background:#f1edff;color:#6146c9;font-weight:600}
+#commitText{background:var(--violet);color:white;padding:0 12px;min-height:42px;border-radius:15px;font-size:.92rem;font-weight:630;margin-left:auto}
+.streamHead{margin:16px 0 9px;gap:5px}
+.streamFilter{padding:0 10px;font-size:.93rem}
+.streamFilter.active{background:#33304c;color:#fff;font-weight:600}
+.moreWays{background:white;width:40px;height:40px;border-radius:50%;margin-left:auto;color:#5346bf;border:1px solid var(--line)}
+.stream,.oneThing,.reportTile{padding:0 15px;border-radius:21px;background:white;border:1px solid var(--line);overflow:hidden}
+.streamRow{gap:11px;align-items:flex-start;min-height:68px}
+.streamRow+.streamRow{border-top:1px solid var(--line)}
+.glyph{width:29px;height:29px;background:#eeecfd;color:#6653cf;border-radius:10px;display:grid;place-items:center;flex:none;margin-top:16px}
+.glyph.research,.glyph.topic,.glyph.edge{background:#e1f5ec;color:#187459}
+.glyph.water,.glyph.sleep{background:#e2f1fe;color:#316caa}
+.glyph.inbox{background:#fff2df;color:#9b5822}
+.streamRow .tick{margin:18px 2px 0}
+.streamRow .link{margin-top:11px}
+.streamText{padding:15px 0;flex:1;min-width:0;display:flex;align-items:flex-start;flex-direction:column;text-align:left;gap:3px}
+.streamText>*{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.5;white-space:pre-wrap}
+.streamText b{font-size:1rem;font-weight:610}
+.streamText span{color:#55546a;font-size:.9rem}
+.streamText small{color:#767286;font-size:.79rem}
+.streamRow.done b{text-decoration:line-through;color:var(--mute)}
+.oneThing,.reportTile{margin-top:13px}
+.oneThing .line{margin:7px 0 0;font-size:.92rem;color:#5e4ab7}
+.oneThing .streamText{padding-top:4px}
+.oneThing .tick{margin-top:5px}
+.context{justify-content:space-between;margin:0 5px 8px}
+.emptyFeed{padding:23px 8px;color:var(--mute);font-size:.9rem;text-align:center}
+.moreGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.moreGrid button{padding:13px 1px;font-size:.88rem;flex-direction:column;min-height:80px;gap:9px;border-radius:15px;background:white;border:1px solid var(--line)}
+.moreGrid svg{color:var(--violet)}
+.reportTile{padding:14px 16px}
+.reportTile p{font-size:.93rem;margin:5px 0;white-space:pre-wrap}
+.reportTile strong{font-size:.93rem;color:#5241b5}
+.reportTile small{display:block}
+#matches .stream{margin-top:10px}
+@media(max-width:385px){.fastTools{gap:1px}.captureMode{padding:0 6px}.streamFilter{padding:0 7px}#commitText{padding:0 10px}}
+@media(max-width:355px){.captureMode svg,#commitText svg,.findAll svg{display:none}.captureMode{padding:0 8px}#frame{padding:0 11px}.streamHead{gap:2px}}

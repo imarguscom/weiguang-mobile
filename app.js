@@ -75,16 +75,68 @@ function noteStack(data){
  const sorted=[...data].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(b.updated||'').localeCompare(a.updated||''));
  return '<div class="noteStack">'+sorted.map(noteCard).join('')+'</div>'
 }
-function shelfView(){
- const a=rows.filter(isPage),research=a.filter(x=>x.type==='research');
- let matches=a.filter(x=>shelf==='all'||(shelf==='pin'?x.pinned:x.type===shelf));
- const buttons=[['all','全部'],['memo','随记'],['research','科研笔记'],['pin','置顶']];
- return '<div class="notehero"><div><p>'+fmt(iso())+' · 星期'+wk[new Date().getDay()]+'</p><h1>记事本</h1><span>'+a.length+' 篇笔记　'+research.length+' 篇科研</span></div></div>'+
- '<div class="noteactions">'+btn('note:memo','写随记',ic('pencil',20)+'写随记','inkButton')+btn('note:research','写科研笔记',ic('graph',20)+'科研笔记','paperButton')+'</div>'+
- inboxStrip()+'<div class="shelf">'+buttons.map(([code,name])=>btn('shelf:'+code,name,'',shelf===code?'active':'')).join('')+'</div>'+
- (matches.length?noteStack(matches):'<div class="blanknotes">'+ic(shelf==='research'?'graph':'book',30)+'<b>'+(!a.length?'写下第一个想法':shelf==='pin'?'还没有置顶笔记':'这里还没有笔记')+'</b><p>'+(shelf==='pin'?'在编辑时勾选「置顶」':shelf==='research'?'摘录、来源和自己的问题都能写在一起。':'标题可以留空，直接从正文写起。')+'</p></div>')+
- '<p class="localhint">仅存本机 · 可在右上角导出备份</p>'
+let draft='',mode='memo',limit=30,saving=false;
+const typeMark={task:'check',plan:'date',research:'graph',memo:'pencil',inbox:'flag',topic:'sparkle',edge:'graph',water:'water',sleep:'sleep',health:'life'};
+function topbar(){
+ $('head').innerHTML='<div class="logo"><img width="31" height="31" src="icon-180.png" alt="">微光<small class="localBadge" id="cacheState" role="status">'+cacheLabel+'</small></div><div class="tools">'+btn('search','搜索所有记录',ic('find',20)+'搜索','findAll')+btn('settings','设置与备份',ic('tune'))+'</div>';
+ const now=({graph:'notes',book:'home'})[tab]||tab;
+ $('nav').innerHTML=[['notes','记录'],['home','安排'],['life','生活']].map(([id,label])=>btn('go:'+id,label,ic(id==='home'?'date':id,22)+'<small>'+label+'</small>','navitem '+(now===id?'on':''))).join('');
+ document.title='微光 · '+({notes:'记录',home:'安排',book:'学习任务',life:'生活',graph:'科研'}[tab])
 }
+function tinyRow(x){
+ const action=x.type==='plan'||x.type==='task'||x.type==='inbox',title=nameOf(x),stamp=x.updated?new Date(x.updated):null;
+ const day=stamp?iso(stamp):x.day;
+ const sub=[x.pinned?'置顶':'',rel(day)+(stamp&&day===iso()?' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes()):''),x.direction||'',x.due?rel(x.due)+' '+(x.deadline||'')+' 截止':(x.time||''),...(x.tags||[]).slice(0,2).map(t=>'#'+t)].filter(Boolean).map(esc).join(' · ');
+ const plain=(x.note||'').trim(),body=plain.startsWith(title)?plain.slice(title.length).trim():plain;
+ const lead=action?btn((x.type==='inbox'?'finishInbox:':'toggle:')+x.id,x.done?'恢复':'完成',x.done?ic('check',16):' ','tick'):('<span aria-hidden="true" class="glyph '+x.type+'">'+ic(typeMark[x.type]||'notes',17)+'</span>');
+ const text='<b>'+esc(title)+'</b>'+(body?'<span>'+esc(body.slice(0,130))+'</span>':'')+'<small>'+sub+'</small>';
+ return '<div class="streamRow '+(x.done?'done':'')+'">'+lead+btn('edit:'+x.id,'打开'+kinds[x.type]+' '+title,text,'streamText')+(x.type==='inbox'?btn('arrange:'+x.id,'排时间','','link'):'')+'</div>'
+}
+function feed(){
+ const t=iso(),todo=rows.filter(x=>!x.done&&['task','plan'].includes(x.type)&&(x.day===t||x.due&&x.due<=t)).sort(dueSort);
+ let a=rows.filter(x=>x.type!=='health'&&(shelf==='pin'?x.pinned:shelf==='research'?['research','topic','edge'].includes(x.type):shelf==='todo'?['inbox','task','plan'].includes(x.type)&&!x.done:true));
+ const stamp=x=>x.updated?new Date(x.updated).getTime():new Date((x.day<t?x.day:t)+'T00:00:00').getTime();
+ a.sort((x,y)=>stamp(y)-stamp(x));
+ if(shelf==='all'&&todo.length)a=a.filter(x=>x.id!==todo[0].id);
+ const labels={memo:'随记',research:'科研',inbox:'待办'};
+ const modes=Object.entries(labels).map(([k,v])=>btn('setMode:'+k,v,ic(typeMark[k],15)+v,'captureMode '+(k===mode?'active':''))).join('');
+ const top='<div class="compose"><div class="dawn"><small>'+fmt(t)+'　星期'+wk[dayOf(t).getDay()]+'</small><h1>随手记</h1></div><form id="fast"><textarea id="thought" aria-label="直接写下想法" rows="2" maxlength="50000" placeholder="想到什么，先写下来…" autocapitalize="sentences">'+esc(draft)+'</textarea><div class="fastTools">'+modes+'<button type="submit" id="commitText" '+(saving?'disabled':'')+'>记下'+ic('check',16)+'</button></div></form></div>';
+ const tabs=[['all','全部'],['todo','待办'],['research','科研'],['pin','置顶']].map(([k,v])=>btn('shelf:'+k,v,'','streamFilter '+(shelf===k?'active':''))).join('');
+ const extra=shelf==='research'?'<div class="context">'+btn('note:research','写科研笔记',ic('pencil',16)+'写科研笔记','link')+btn('go:graph','笔记与星图',ic('graph',17)+'笔记与星图','link')+'</div>':shelf==='todo'?'<div class="context">'+btn('new:task','设截止日期',ic('date',16)+'设截止日期','link')+btn('inbox','待安排','','link')+'</div>':'';
+ const focus=shelf==='all'&&todo.length?'<div class="oneThing"><div class="line"><b>先做这一件</b>'+btn('go:home','查看安排','查看安排 ›','link')+'</div>'+tinyRow(todo[0])+'</div>':'';
+ const items=a.length?'<div class="stream">'+a.slice(0,limit).map(tinyRow).join('')+'</div>'+(a.length>limit?btn('more','更早的记录','','link full'):''):'<p class="emptyFeed">'+({pin:'编辑笔记时勾选「置顶」，在这里就能找到。',research:'选「科研」写下想法，来源和方向可以以后补。',todo:'没有未完成的待办。',all:todo.length?'今天没有其他记录。':'第一条记录会出现在这里。'})[shelf]+'</p>';
+ return top+focus+'<div id="reportSlot">'+reportCard()+'</div><div class="streamHead">'+tabs+btn('newMore','更多记录方式',ic('plus',19),'moreWays')+'</div>'+extra+items
+}
+function moreWays(){
+ const links=[['note:memo','长笔记','notes'],['note:research','科研笔记','graph'],['openGraph','科研星图','sparkle'],['new:task','任务与截止','date'],['capture','待安排','flag'],['quick','一句话安排','chat'],['new:water','饮水','water'],['new:sleep','睡眠','sleep'],['new:plan','生活计划','life']];
+ modal('更多记录方式','<div class="moreGrid">'+links.map(([k,v,i])=>btn(k,v,ic(i,22)+v,'')).join('')+'</div>')
+}
+function hookFast(){
+ const f=$('fast'),area=$('thought');if(!f)return;
+ area.oninput=()=>{draft=area.value;area.style.height='auto';area.style.height=Math.min(260,Math.max(74,area.scrollHeight))+'px'};
+ area.oninput();
+ area.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&(e.metaKey||e.ctrlKey)){e.preventDefault();f.requestSubmit()}};
+ f.onsubmit=async e=>{
+  e.preventDefault();if(saving)return;
+  const text=area.value.trim();if(!text){area.focus();return}
+  if(mode==='inbox'&&text.length>600){notify('待办最多 600 字，可改选随记保存');return}
+  saving=true;area.readOnly=true;$('commitText').disabled=true;
+  try{
+   const type=mode,updated=new Date().toISOString(),day=iso(),title=text.split('\n')[0].slice(0,42);
+   const record={id:newId(),...validate(type==='inbox'?{type,day,updated,title:text}:{type,day,updated,title,note:text,tags:[],pinned:false})};
+   await storeRows([record,...rows],rev);
+   draft='';mode='memo';shelf='all';limit=30;saving=false;render();notify('已记下');window.scrollTo(0,0)
+  }catch(err){saving=false;area.readOnly=false;$('commitText').disabled=false;notify(err.message||'没有写入，文字已保留');try{await reload()}catch{}}
+ }
+}
+function agenda(){
+ const items=todayItems(rows,selected);
+ const more=rows.filter(x=>x.type==='task'&&!x.done&&x.due&&!items.includes(x)).sort(dueSort);
+ return pageTitle('安排',fmt(selected)+' · 星期'+wk[dayOf(selected).getDay()],btn('calendar','选择日期',ic('date'),'icon pale'))+week()+
+ '<section>'+title(rel(selected),add('plan','安排'))+list(items,'这一天还没有安排')+'</section>'+
+ '<section>'+title('截止日期',add('task','任务'))+list(more.slice(0,4),'没有其他截止日期')+btn('go:book','全部学习任务','','link full')+'</section>'+inboxStrip()
+}
+
 function researchView(){
  const papers=rows.filter(x=>x.type==='research'),dirs=relatedDirections();
  if(!dirs.includes(focusDirection))focusDirection='';
@@ -119,6 +171,15 @@ function noteEditor(initial,original=initial.id?rows.find(r=>r.id===initial.id):
  const f=$('notepad'),body=f.elements.note;
  const snapshot=()=>JSON.stringify([...new FormData(f)]);
  const before=snapshot();
+ if(original&&x.type==='memo'){
+  f.querySelector('.inkline').insertAdjacentHTML('afterend',btn('upgradeNote','转为科研笔记',ic('graph',16)+'转为科研笔记','link'));
+  f.querySelector('[data-a="upgradeNote"]').onclick=()=>{
+   const v=Object.fromEntries(new FormData(f));
+   noteEditor({...x,type:'research',title:v.title,note:v.note,pinned:!!v.pinned,source:v.source,tags:v.tags.split(/[,，、]/).map(i=>i.trim()).filter(Boolean)},original);
+   $('notepad').querySelector('details').open=true;
+   editingDiscard=()=>window.confirm('还没有保存，确定放弃修改吗？')
+  }
+ }
  editingDiscard=()=>before===snapshot()||window.confirm('有未保存的文字，确定放弃修改吗？');
  (function countChars(){ $('letters').textContent=body.value.length.toLocaleString()+' 字符';body.oninput=countChars })();
  f.onsubmit=e=>{
@@ -137,11 +198,7 @@ function noteEditor(initial,original=initial.id?rows.find(r=>r.id===initial.id):
  };
  if(!original&&!x.note)body.focus();
 }
-function drawBar(){
- $('head').innerHTML='<div class="logo"><img width="33" height="33" src="icon-180.png" alt="">微光<small class="localBadge" id="cacheState" role="status">'+cacheLabel+'</small></div><div class="tools">'+btn('search','搜索记忆',ic('find'))+btn('settings','设置与备份',ic('tune'))+'</div>';
- $('nav').innerHTML=Object.entries({notes:'记事本',graph:'科研',home:'今日',book:'学习',life:'生活'}).map(([k,v])=>btn('go:'+k,v,(k==='chat'?'<span>'+ic('plus',29)+'</span>':ic(k,23))+'<small>'+v+'</small>','navitem '+(k===tab?'on ':'')+(k==='chat'?'quick':''))).join('');
- document.title='微光 · '+({notes:'记事本',home:'今天',book:'学习',life:'生活',graph:'科研'}[tab]);
-}
+
 function week(){
  const first=monday(selected);
  return '<div class="week">'+Array.from({length:7},(_,i)=>{
@@ -165,17 +222,7 @@ function lifeStats(d){
  return '<div class="stats">'+[['water','饮水',w?w+' <small>ml</small>':'未记录'],['sleep',healthDay(rows,d)?.metrics.sleep?'睡眠 · 健康':'睡眠',h?Math.floor(h/60)+' <small>时</small> '+h%60+' <small>分</small>':'未记录']].map(([k,l,v])=>
  btn('new:'+k,'记录'+l,'<span class="statname">'+ic(k,19)+l+'</span><strong>'+v+'</strong><span class="statadd">'+ic('plus',18)+'</span>','stat '+k)).join('')+'</div>'
 }
-function home(){
- const a=todayItems(rows,selected),n=a.filter(x=>!x.done).length,t=new Date(),hr=t.getHours(),d=dayOf(selected);
- const other=rows.filter(x=>!x.done&&x.due&&x.day!==selected&&x.due!==selected).sort(dueSort).slice(0,3);
- const greeting=selected===iso()?(hr<5?'夜深了':hr<11?'早上好':hr<14?'中午好':hr<18?'下午好':'晚上好'):rel(selected);
- return '<div class="col"><div class="hero"><div>'+btn('calendar','选择日期',ic('date',16)+fmt(selected)+' · 星期'+wk[d.getDay()],'daypick')+'<h1>'+greeting+'</h1><p>'+(n?'还有 '+n+' 项安排待完成':a.length?'今天的安排已完成':'今天，想做点什么？')+'</p></div></div>'+
- week()+inboxStrip()+btn('quick','一句话速记',ic('chat',18)+'一句话速记','soft full')+'<section>'+title((selected===iso()?'今日':rel(selected))+'安排',add('task','添加'))+
- (a.length?list(a):btn('quick','输入一句话记录安排','<span class="newmark">'+ic('pencil',21)+'</span><span><b>记下第一件事</b><small>试试说「明天 9 点复习数学」</small></span>','write'))+'</section></div>'+
- '<div class="col"><section>'+title('生活打卡',btn('go:life','全部记录','','link'))+lifeStats(selected)+'</section>'+
- '<section>'+title('近期截止',btn('go:book','全部任务','','link'))+list(other,'还没有其他待交任务')+'</section>'+
- '<section>'+title('科研灵感',add('topic'))+list(rows.filter(x=>['edge','topic'].includes(x.type)).slice(0,2),'把感兴趣的方向点亮，试着连起来')+'</section></div>'
-}
+
 function pageTitle(h,tag,extra=''){return '<div class="pageTitle"><div><h1>'+h+'</h1><p>'+tag+'</p></div>'+extra+'</div>'}
 function study(){
  let tasks=rows.filter(x=>x.type==='task'),todo=tasks.filter(x=>!x.done).sort(dueSort),done=tasks.filter(x=>x.done);
@@ -185,7 +232,7 @@ function study(){
 }
 function life(){
  let a=rows.filter(x=>['water','sleep','plan'].includes(x.type)&&x.day===selected);
- return pageTitle('生活',fmt(selected)+' · 星期'+wk[dayOf(selected).getDay()],btn('calendar','切换日期',ic('date'),'icon pale'))+week()+lifeStats(selected)+healthPanel()+
+ return pageTitle('生活',fmt(selected)+' · 星期'+wk[dayOf(selected).getDay()],btn('calendar','切换日期',ic('date'),'icon pale'))+week()+'<div id="reportSlot">'+reportCard()+'</div>'+lifeStats(selected)+healthPanel()+
  '<section>'+title('当天记录',add('plan','计划'))+list(a,'点上方的加号记录饮水或睡眠。')+'</section>'
 }
 function graph(){
@@ -205,7 +252,7 @@ function graph(){
  (nodes.length?'<div class="chips">'+nodes.map((s,i)=>btn('node:'+i,s,'',s===activeNode?'chosen':'')).join('')+'</div><section>'+title(esc(activeNode),add('edge','连线'))+(related.length?list(related):'')+'</section><section>'+title('关联笔记',btn('nodeNote','写关联笔记',ic('plus',16)+'笔记','soft'))+noteStack(rows.filter(x=>x.type==='research'&&x.direction===activeNode))+'</section>':'')
 }
 function render(){
- drawBar();ui.className=tab==='home'?'home':'single';ui.innerHTML=({notes:shelfView,home,book:study,graph:researchView,life})[tab]();
+ topbar();ui.className='single';ui.innerHTML=({notes:feed,home:agenda,book:study,graph:researchView,life})[tab]();hookFast()
 }
 function modal(heading,body){
  pending=null;editingDiscard=null;
@@ -286,7 +333,7 @@ async function confirmChange(id){
    }
    let message='微光 · '+p.op+'成功'+(p.next?' · '+kinds[p.next.type]:'');
    if(p.next){
-     if(p.next.type==='inbox')shelf='all';
+     if(p.next.type==='inbox'||(shelf==='pin'&&isPage(p.next)&&!p.next.pinned))shelf='all';
      if(p.next.type==='topic'||p.next.type==='edge')activeNode=p.next.title;
      if(['plan','water','sleep','task'].includes(p.next.type)&&!p.old)selected=p.next.day;
      if(isPage(p.next)){
@@ -390,9 +437,9 @@ function healthPanel(){
  trendEnd=end;
  const days=Array.from({length:7},(_,i)=>shift(end,i-6));
  const weekData=days.map(d=>healthDay(rows,d)?.metrics||{});
- const head='<section class="wgHealth">'+title('<span class="wgTitle">'+watchIcon+'Apple 健康</span>',btn('healthImport','导入健康数据','导入','soft'));
- const help=btn('healthGuide','导入说明','','link');
- if(!rows.some(x=>x.type==='health'))return head+'<p>从 iPhone 导入睡眠、步数、步行与跑步距离、静息心率和活动能量，查看七天变化。</p>'+shortcutLink+'<p>首次添加并运行，允许读取后，回到这里点「导入」。</p><div class="wgFoot">'+help+btn('healthPaste','手动粘贴','','link')+'</div></section>';
+ const head='<section class="wgHealth">'+title('<span class="wgTitle">'+watchIcon+'Apple 健康</span>',btn('healthManual','手动导入','','soft'));
+ const help='';
+ if(!rows.some(x=>x.type==='health'))return '<div class="wgFoot">'+btn('healthManual','手动导入健康数据','手动导入健康数据','link')+'</div>';
  const k=healthFocus,values=weekData.map(r=>r[k]),peak=Math.max(1,...values.map(n=>n||0));
  const metrics=['steps','distance','hr','energy','sleep'].map(key=>{
   const v=m[key],sleep=key==='sleep';
@@ -408,7 +455,7 @@ function healthPanel(){
  return head+'<p>'+fmt(selected)+(current?' · 点选指标看趋势':' · 暂无健康汇总')+'</p><div class="wgMeasures">'+metrics+'</div>'+
  (manual?'<p>睡眠优先显示健康数据。手动记录已保留，不重复相加。</p>':'')+
  '<div class="wgLegend"><b>'+healthNames[k]+' · '+healthUnits[k]+'</b><span>'+fmt(days[0])+' – '+fmt(end)+'</span></div><div class="wgBars">'+bars+'</div><p>点日期查看当天 · 横杠表示未记录</p>'+
- '<div class="wgFoot">'+help+btn('healthPaste','手动粘贴','','link')+(current?btn('edit:'+current.id,'管理当天数据','','link'):'')+'</div></section>'
+ '<div class="wgFoot">'+help+(current?btn('edit:'+current.id,'管理当天数据','','link'):'')+'</div></section>'
 }
 function healthGuide(){
  modal('从 Apple 健康导入','<article><strong>1　首次添加</strong>'+shortcutLink+'<p>若只下载了文件，在 iPhone「文件」的下载项里点开它，添加到「快捷指令」。</p></article><article><strong>2　运行「微光健康」</strong><p>首次按提示允许读取需要的项目。取近八天样本以覆盖跨夜睡眠，临时复制到本机剪贴板。请勿粘贴到其他地方。</p></article><article><strong>3　五分钟内回到微光</strong><p>点「导入」，允许粘贴，核对后确认。下次只要重复第 2、3 步。</p></article>'+btn('healthPaste','手动粘贴','','soft full')+
@@ -421,7 +468,7 @@ async function readHealth(){
  if(!navigator.clipboard?.readText)return healthPaste();
  let raw;
  try{raw=await navigator.clipboard.readText()}catch{return healthPaste('无法直接读取剪贴板，请长按下方输入框粘贴。')}
- if(!dlg.open&&tab==='life')previewHealth(raw)
+ if(tab==='life'&&dlg.open&&sheet.querySelector('[data-a="healthImport"]'))previewHealth(raw)
 }
 function previewHealth(raw){
  let result;
@@ -441,15 +488,98 @@ function healthDetail(row){
  modal('当天健康汇总',healthSummary(row)+'<p class="muted">删除仅影响微光本机汇总，保留 Apple 健康和手动记录。下次导入仍可重新读取近七天的数据。</p>'+btn('delete:'+row.id,'删除当天健康汇总','','danger'))
 }
 
+const wgDecode=t=>Uint8Array.from(atob(t.replace(/_/g,'/').replace(/-/g,'+')),c=>c.charCodeAt(0));
+const wgEncode=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function checkReport(v){
+ const day=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+ if(!v||!day(v.start)||!day(v.end)||v.end<v.start||Date.parse(v.end)-Date.parse(v.start)>13*86400000||v.end>new Date(Date.now()+28800000).toISOString().slice(0,10)||!Number.isSafeInteger(v.issued)||v.issued>Date.now()+300000||Date.now()-v.issued>=604800000)throw Error('报告时间无效或已过期');
+ for(const [k,n] of [['summary',320],['step',140],['coverage',160]])if(typeof v[k]!=='string'||!v[k].trim()||v[k].length>n)throw Error('报告内容无效');
+ return {start:v.start,end:v.end,summary:v.summary,step:v.step,coverage:v.coverage,issued:v.issued}
+}
+async function openReport(bin,secret){
+ const a=new Uint8Array(bin);
+ if(a[0]!==10||a.length<48||a.length>16384)throw Error('报告格式无效');
+ const key=await crypto.subtle.importKey('raw',wgDecode(secret),'AES-GCM',false,['decrypt']);
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(1,13),additionalData:new TextEncoder().encode('weiguang/v10')},key,a.slice(13));
+ return checkReport(JSON.parse(new TextDecoder().decode(plain)))
+}
+const relayUrl='';
+const pairKey='wg.report.pair.10',cacheKey='wg.report.cache.10';
+let currentReport=null,reportState='',pulling=false;
+function reportCard(){
+ const v=currentReport;
+ if(v&&Date.now()-v.issued<604800000)return '<aside class="reportTile"><small>运动与睡眠　'+esc(v.start)+' 至 '+esc(v.end)+'</small><p>'+esc(v.summary)+'</p><strong>下一步　'+esc(v.step)+'</strong><small>'+esc(v.coverage)+(reportState?' · '+esc(reportState):'')+'</small></aside>';
+ return reportState?'<p class="muted">'+esc(reportState)+'</p>':''
+}
+function reportMenu(){
+ if(!relayUrl)return '';
+ return btn('reportSettings','运动分析配对',ic('life',18)+'运动分析配对','link full')
+}
+function pairScreen(){
+ if(!relayUrl)return;
+ const paired=!!localStorage.getItem(pairKey);
+ modal('运动分析',paired?'<p>已配对。打开微光会自动检查最新报告。解除配对会移除这台设备上的报告和读取凭据。</p>'+btn('unpair','解除本机配对','','danger'):'<p>粘贴 Mac 提供的配对码。只接收加密报告，不上传手机记录。请勿把配对码发给其他人。</p><input id="pairCode" type="password" aria-label="配对码" autocomplete="off" autocapitalize="off" spellcheck="false">'+btn('pair','配对','','primary'))
+}
+function updateSlot(){
+ const slot=$('reportSlot');if(slot)slot.innerHTML=reportCard()
+}
+async function pullReport(code){
+ if(!relayUrl||pulling)return;
+ let creds;
+ try{creds=code||localStorage.getItem(pairKey)}catch{return}
+ if(!creds)return;
+ if(!/^WG10\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(creds)){if(code)$('err').textContent='配对码不完整';return}
+ const [,token,key]=creds.split('.');
+ if(code)$('err').textContent='';
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9500);
+ pulling=true;
+ try{
+  if(!code){
+   const cache=localStorage.getItem(cacheKey);
+   if(cache)try{currentReport=await openReport(wgDecode(cache),key);updateSlot()}catch{localStorage.removeItem(cacheKey);currentReport=null}
+  }
+  const r=await fetch(relayUrl,{headers:{Authorization:'Bearer '+token},referrerPolicy:'no-referrer',credentials:'omit',redirect:'error',cache:'no-store',signal:abort.signal});
+  if(![200,204].includes(r.status))throw Error('配对码无效或服务不可用');
+  const data=r.status===200?new Uint8Array(await r.arrayBuffer()):null;
+  const v=data?await openReport(data,key):null;
+  if(code){
+   if(!dlg.open||!$('pairCode')||$('pairCode').value.trim()!==code)return;
+   localStorage.setItem(pairKey,code);dlg.close();notify('配对完成')
+  }
+  if(localStorage.getItem(pairKey)!==creds)return;
+  if(v&&(!currentReport||currentReport.issued<=v.issued)){
+   localStorage.setItem(cacheKey,wgEncode(data));currentReport=v
+  }
+  reportState=v?'':currentReport?'显示上次报告':'已配对，等待新报告'
+ }catch{
+  if(code){if($('pairCode'))$('err').textContent='配对未完成，请检查网络和配对码。'}
+  else if(localStorage.getItem(pairKey)===creds)reportState=currentReport?'离线，显示上次报告':'暂未取到报告'
+ }finally{clearTimeout(timer);pulling=false;updateSlot()}
+}
+function unlink(){
+ if(pulling){notify('正在同步，请稍后再试');return}
+ if(!window.confirm('解除本机配对并清除缓存报告？'))return;
+ localStorage.removeItem(pairKey);localStorage.removeItem(cacheKey);currentReport=null;reportState='';dlg.close();updateSlot()
+}
+
 function settings(){
- modal('设置与备份','<article><strong>本机记录 · '+rows.length+' 条</strong><p>笔记、计划和打卡保存在当前浏览器或主屏幕网页中，不会自动传到其他设备。清除网站数据、移除主屏幕网页或更换手机前请导出备份。</p></article>'+
+ modal('设置与备份',reportMenu()+'<article><strong>本机记录 · '+rows.length+' 条</strong><p>笔记、计划和打卡保存在当前浏览器或主屏幕网页中，不会自动传到其他设备。清除网站数据、移除主屏幕网页或更换手机前请导出备份。</p></article>'+
  btn('export','导出备份',ic('save',19)+'导出 JSON 备份','primary')+btn('import','从备份恢复','','soft full')+
  '<p class="muted">备份不包含导入的健康汇总。其他记录为明文，请妥善保存。恢复前可预览，相同编号不会重复导入。</p><article><strong>在 iPhone 上使用</strong><p>在 Safari 点共享，选择「添加到主屏幕」。建议先添加，再从主屏幕开始记录。等左上角显示「离线可用」再断网。</p></article>')
 }
 function search(){
- modal('搜索记忆','<input id="search" type="search" placeholder="名称、方向、备注或日期" aria-label="关键词"><div id="matches"></div>');
- const f=$('search');f.oninput=()=>{$('matches').innerHTML=list(rows.filter(x=>x.type!=='health'&&[nameOf(x),x.note,x.direction,x.source,...(x.tags||[]),x.day,x.due,kinds[x.type]].join(' ').toLowerCase().includes(f.value.trim().toLowerCase())),'没有匹配的记录')};
- f.oninput();f.focus()
+ modal('搜索所有记录','<input id="search" type="search" placeholder="搜一句话、来源、日期或标签" aria-label="关键词"><div id="matches"></div>');
+ const f=$('search');let end=40;
+ function show(){
+  const terms=f.value.trim().toLowerCase().split(/\s+/);
+  const a=rows.filter(x=>{
+   const text=[kinds[x.type],nameOf(x),x.note,x.direction,x.source,...(x.tags||[]),x.day,x.due,x.time,x.deadline,x.type==='health'?'健康 睡眠 步数 运动 心率':''].join(' ').toLowerCase();
+   return terms.every(t=>text.includes(t))
+  });
+  $('matches').innerHTML=a.length?'<div class="stream">'+a.slice(0,end).map(tinyRow).join('')+'</div>'+(a.length>end?'<button id="matchMore" class="link full">查看更多</button>':''):empty('没找到，试试更短的词');
+  if($('matchMore'))$('matchMore').onclick=()=>{end+=40;show()}
+ }
+ f.oninput=()=>{end=40;show()};show();f.focus()
 }
 function backup(){
  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({format:'weiguang.mobile.1',rows:rows.filter(r=>r.type!=='health').map(({shared,failed,...fields})=>fields)},null,2)],{type:'application/json'}));
@@ -469,7 +599,7 @@ function go(where){
  tab=where;selected=iso();filter='todo';render();window.scrollTo(0,0)
 }
 document.addEventListener('click',e=>{
- const b=e.target.closest('[data-a]');if(!b||!allow)return;
+ const b=e.target.closest('[data-a]');if(!b||!allow||saving)return;
  const [act,arg]=b.dataset.a.split(':'),record=rows.find(x=>x.id===arg);
  switch(act){
   case 'healthImport':readHealth();break;
@@ -481,10 +611,22 @@ document.addEventListener('click',e=>{
   case 'inbox':openInbox();break;
   case 'capture':capture({});break;
   case 'arrange':if(record?.type==='inbox')scheduleItem(record);break;
-  case 'go':go(arg);break;
+  case 'go':if(dlg.open)dlg.close();if(arg==='notes'){shelf='all';limit=30}go(arg);break;
+  case 'openGraph':dlg.close();tab='graph';graphMode='star';render();window.scrollTo(0,0);break;
+  case 'finishInbox':if(record?.type==='inbox'){
+   const next={...validate({type:'plan',done:true,title:record.title.slice(0,160),note:record.title.slice(160),day:iso()}),id:record.id};
+   preview('完成待办',record,next)
+  }break;
+  case 'newMore':moreWays();break;
+  case 'setMode':mode=arg;document.querySelectorAll('.captureMode').forEach(t=>t.classList.toggle('active',t===b));$('thought').focus();break;
+  case 'more':limit+=30;render();break;
+  case 'healthManual':modal('手动导入','<p>仅用于已有的快捷指令结果。若运行时卡顿，可以跳过这一步。</p>'+btn('healthImport','从剪贴板导入','','primary')+btn('healthPaste','手动粘贴','','soft full')+btn('healthGuide','导入说明','','link full'));break;
+  case 'reportSettings':pairScreen();break;
+  case 'pair':pullReport($('pairCode').value.trim());break;
+  case 'unpair':unlink();break;
   case 'note':noteEditor({type:arg,direction:arg==='research'&&tab==='graph'?focusDirection:''});break;
   case 'nodeNote':noteEditor({type:'research',direction:activeNode});break;
-  case 'shelf':shelf=arg;render();break;
+  case 'shelf':limit=30;shelf=arg;render();break;
   case 'direction':focusDirection=arg==='all'?'':relatedDirections()[+arg];render();break;
   case 'research':graphMode=arg==='stars'?'star':'notebook';render();break;
   case 'day':selected=arg;render();break;
@@ -519,10 +661,10 @@ let lastDay=iso();
 document.addEventListener('visibilitychange',async()=>{
  if(document.hidden||!db||!allow||dlg.open)return;
  if(selected===lastDay)selected=iso();lastDay=iso();
- await reload();render()
+ if(!saving){await reload();if(!saving)render()}pullReport()
 });
 (async()=>{
- try{await requestDB();await reload();render();prepareOffline()}
+ try{await requestDB();await reload();render();prepareOffline();pullReport()}
  catch{allow=false;ui.innerHTML=empty('无法打开本机存储，请用普通 Safari 窗口打开，并检查设备可用空间。')}
 
 })();
