@@ -330,3 +330,29 @@ header{height:68px}
 .menuChoice svg{color:var(--violet)}
 .menuChoice svg+svg{margin-left:auto}
 #toast{bottom:calc(30px + env(safe-area-inset-bottom))}
+
+.voiceLaunch{gap:6px;padding:0 12px;height:42px;border-radius:22px;background:#f6f5fc;color:#5746b4;font-weight:560;font-size:.91rem;margin-left:4px}
+#voice [hidden]{display:none!important}
+#voice{line-height:1.55}
+#voice small{display:block;line-height:1.6;color:#706b89;font-size:.83rem}
+.vModes{display:flex;background:#edeaf7;padding:4px;border-radius:17px}
+.vModes button{flex:1;min-height:40px;border-radius:14px;font-size:.96rem;color:#645f7d}
+.vModes button[aria-pressed=true]{color:#513ab7;font-weight:650;background:white;box-shadow:0 2px 6px #32257612}
+#vIntro,#vStatus{font-size:.92rem;margin:14px 1px;color:#5e587a}
+#vStatus:empty{display:none}
+#vStatus{font-weight:560;color:#5542ba}
+#voice audio{width:100%;display:block}
+#voice a{font-size:.9rem;color:var(--violet);text-decoration:none;padding:10px 2px}
+#voice .primary{margin:8px 0 10px}
+#voice button:disabled{opacity:.48}
+#voice label{margin:14px 0 8px}
+#voice textarea{min-height:0;display:block;resize:vertical}
+#voice .vBar,.versionLine{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#voice .vTime{font-variant-numeric:tabular-nums;font-size:2.15rem;text-align:center;font-weight:600;letter-spacing:.04em;margin:22px 0}
+#voice .vTime:before{content:"";width:11px;height:11px;border-radius:50%;background:#d14355;display:inline-block;vertical-align:middle;margin-right:10px}
+.vItem{display:flex;gap:9px;align-items:center;margin:9px 0 0}
+#voice .vItem input{width:22px;height:22px;min-height:22px;flex:none;accent-color:var(--violet);margin:0;padding:0;appearance:auto}
+#voice .vItem textarea{flex:1;min-width:0;padding:10px}
+.vItem button{width:31px;height:43px;color:#77718e}
+.versionLine{padding:0 4px}
+@media(max-width:365px){.voiceLaunch{padding:0 8px}.typeMore:not(:has(svg:only-child)){padding:0 6px}#commitText{min-width:64px}}
