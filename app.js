@@ -508,12 +508,13 @@ async function openReport(bin,secret){
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(1,13),additionalData:new TextEncoder().encode('weiguang/v10')},key,a.slice(13));
  return checkReport(JSON.parse(new TextDecoder().decode(plain)))
 }
-const relayUrl='';
+const relayUrl='https://wg-report-b7f1221.wg-mobile-b7f1221.workers.dev/latest';
 const pairKey='wg.report.pair.10',cacheKey='wg.report.cache.10';
 let currentReport=null,reportState='',pulling=false;
 function reportCard(){
  const v=currentReport;
- if(v&&Date.now()-v.issued<604800000)return '<aside class="reportTile"><small>运动与睡眠　'+esc(v.start)+' 至 '+esc(v.end)+'</small><p>'+esc(v.summary)+'</p><strong>下一步　'+esc(v.step)+'</strong><small>'+esc(v.coverage)+(reportState?' · '+esc(reportState):'')+'</small></aside>';
+ const stamp=v?new Date(v.issued).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+ if(v&&Date.now()-v.issued<604800000)return '<aside class="reportTile"><small>运动与睡眠　'+esc(v.start)+' 至 '+esc(v.end)+'</small><p>'+esc(v.summary)+'</p><strong>下一步　'+esc(v.step)+'</strong><small>'+esc(v.coverage)+' · '+esc(stamp)+' 更新'+(reportState?' · '+esc(reportState):'')+'</small></aside>';
  return reportState?'<p class="muted">'+esc(reportState)+'</p>':''
 }
 function reportMenu(){
@@ -523,7 +524,7 @@ function reportMenu(){
 function pairScreen(){
  if(!relayUrl)return;
  const paired=!!localStorage.getItem(pairKey);
- modal('运动分析',paired?'<p>已配对。打开微光会自动检查最新报告。解除配对会移除这台设备上的报告和读取凭据。</p>'+btn('unpair','解除本机配对','','danger'):'<p>粘贴 Mac 提供的配对码。只接收加密报告，不上传手机记录。请勿把配对码发给其他人。</p><input id="pairCode" type="password" aria-label="配对码" autocomplete="off" autocapitalize="off" spellcheck="false">'+btn('pair','配对','','primary'))
+ modal('运动分析',paired?'<p>已配对。打开微光会自动检查最新报告。解除配对会移除这台设备上的报告和读取凭据。</p>'+btn('unpair','解除本机配对','','danger'):'<p>粘贴 Mac 上的私人配对码。只需一次，以后打开微光就能看报告。请勿分享配对码。</p><input id="pairCode" type="password" aria-label="配对码" autocomplete="off" autocapitalize="off" spellcheck="false">'+btn('pair','配对','','primary'))
 }
 function updateSlot(){
  const slot=$('reportSlot');if(slot)slot.innerHTML=reportCard()
@@ -671,7 +672,7 @@ document.addEventListener('visibilitychange',async()=>{
  if(!saving){await reload();if(!saving)render()}pullReport()
 });
 (async()=>{
- try{await requestDB();await reload();render();prepareOffline();pullReport()}
+ try{await requestDB();await reload();render();prepareOffline();pullReport();window.addEventListener('online',()=>{if(!document.hidden)pullReport()})}
  catch{allow=false;ui.innerHTML=empty('无法打开本机存储，请用普通 Safari 窗口打开，并检查设备可用空间。')}
 
 })();
